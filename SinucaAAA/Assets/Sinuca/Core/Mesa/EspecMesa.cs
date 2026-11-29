@@ -32,6 +32,9 @@ namespace Sinuca.Core
         public V2 Fora;
         /// <summary>Onde a bola "descansa" dentro da caçapa (só para desenho).</summary>
         public V2 Fundo;
+        /// <summary>Centro e raio do furo na ardósia (iguais aos do modelo 3D do Ateliê).</summary>
+        public V2 Furo;
+        public double RaioFuro;
         public V2 CentroBoca => (BicoA + BicoB) * 0.5;
         public double Largura => (BicoB - BicoA).Len;
         /// <summary>Quanto o ponto está além da linha da boca (positivo = dentro da caçapa).</summary>
@@ -58,6 +61,7 @@ namespace Sinuca.Core
         public double BocaMeio = 0.118;
         public double ProfundidadeBico = 0.055;
         public double AlturaTabela = 0.036;   // altura do nariz da borracha acima do pano (≈ 0,67 do diâmetro)
+        public double RaioFuroEmBolas = 2.15; // raio do furo / raio da bola (receita do Ateliê: r_furo = R·2,15)
 
         // Proporções das marcas (snooker)
         public double FracaoLinhaFundo = 0.2065;  // distância da linha de fundo à tabela de baixo / comprimento
@@ -143,11 +147,13 @@ namespace Sinuca.Core
                 {
                     var bLado = new V2(sx * w, sy * (l - c));   // bico na tabela lateral
                     var bTopo = new V2(sx * (w - c), sy * l);   // bico na tabela de cima/baixo
+                    double rf = RaioBola * RaioFuroEmBolas;
                     var cp = new Cacapa
                     {
                         Id = id++, Tipo = TipoCacapa.Canto, BicoA = bLado, BicoB = bTopo,
                         Fora = new V2(sx, sy).Norm,
-                        Fundo = new V2(sx * (w + RaioBola * 0.8), sy * (l + RaioBola * 0.8))
+                        Fundo = new V2(sx * (w + RaioBola * 0.8), sy * (l + RaioBola * 0.8)),
+                        Furo = new V2(sx * w, sy * l) + new V2(sx, sy).Norm * (rf - BocaCanto / 2), RaioFuro = rf,
                     };
                     _cacapas.Add(cp);
                     // garganta: cada bico entra na caçapa e estreita para o canto
@@ -164,7 +170,8 @@ namespace Sinuca.Core
                 _cacapas.Add(new Cacapa
                 {
                     Id = id++, Tipo = TipoCacapa.Meio, BicoA = a, BicoB = b, Fora = new V2(sx, 0),
-                    Fundo = new V2(sx * (w + RaioBola * 1.2), 0)
+                    Fundo = new V2(sx * (w + RaioBola * 1.2), 0),
+                    Furo = new V2(sx * (w + RaioBola * RaioFuroEmBolas * 0.5), 0), RaioFuro = RaioBola * RaioFuroEmBolas,
                 });
                 _segmentos.Add(new Segmento(a, a + (new V2(sx, 0) + new V2(0, 1) * kMeio).Norm * jd, true));
                 _segmentos.Add(new Segmento(b, b + (new V2(sx, 0) + new V2(0, -1) * kMeio).Norm * jd, true));

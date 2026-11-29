@@ -26,8 +26,8 @@ namespace Sinuca.Tests
         {
             // rolamento natural (taco a 0,4 R acima do centro): d = v² / (2 μr g)
             var s = SoBranca(new V2(0, -1.15));
-            double v = 0.6;
-            s.Bater(new Tacada(Frente, v, 0, 0.4));
+            s.Bater(new Tacada(Frente, 0.8, 0, 0.4));
+            double v = s.Bolas[0].Vel.Len;   // bater acima do centro gasta parte do golpe em giro
             s.SimularAteParar();
             double andou = s.Bolas[0].Pos.Y + 1.15;
             double esperado = v * v / (2 * _p.AtritoRolamento * _p.G);
@@ -121,7 +121,7 @@ namespace Sinuca.Tests
         {
             var s = SoBranca(new V2(0, -0.6));
             s.Colocar(1, new V2(0, -0.3));
-            s.Bater(new Tacada(Frente, 1.5, 0, -0.5));
+            s.Bater(new Tacada(Frente, 3.0, 0, -0.5));
             while (s.Relatorio.PrimeiroContato < 0) s.Passo();
             double contato = s.Bolas[0].Pos.Y, menor = contato;
             while (s.Passo()) menor = System.Math.Min(menor, s.Bolas[0].Pos.Y);
@@ -193,6 +193,74 @@ namespace Sinuca.Tests
                 Assert.That(e, Is.LessThanOrEqualTo(ant * 1.0001 + 1e-9), $"energia subiu em t={s.Tempo:0.000}");
                 ant = e;
             }
+        }
+
+        double ThrowNoCorte(double velocidade)
+        {
+            var s = SoBranca(new V2(0, -0.40));
+            var alvo = new V2(0, -0.20);
+            s.Colocar(1, alvo);
+            var dirCorte = V2.Angulo(Frente + 30 * Math.PI / 180);
+            var fantasma = alvo - dirCorte * (2 * _mesa.RaioBola);
+            s.Bater(new Tacada((fantasma - s.Bolas[0].Pos).Ang, velocidade, 0, -0.2));
+            while (s.Relatorio.PrimeiroContato < 0) s.Passo();
+            for (int i = 0; i < 4; i++) s.Passo();
+            return Math.Acos(s.Bolas[1].Vel.Norm.Dot(dirCorte)) * 180 / Math.PI;
+        }
+
+        [Test]
+        public void CorteLentoJogaMaisQueCorteRapido()
+        {
+            double lento = ThrowNoCorte(0.6), rapido = ThrowNoCorte(5.0);
+            Assert.That(lento, Is.GreaterThan(rapido + 0.5), $"throw lento {lento:0.00}° · rápido {rapido:0.00}°");
+            Assert.That(lento, Is.InRange(1.5, 6.0));
+        }
+
+        double VoltaDaTabela(double v)
+        {
+            var s = SoBranca(new V2(0.2, 0.9));
+            s.Bater(new Tacada(Frente, v, 0, 0.4));   // rolando
+            while (s.Bolas[0].Vel.Y >= 0) s.Passo();
+            for (int i = 0; i < 20; i++) s.Passo();
+            return s.Bolas[0].Vel.Len;
+        }
+
+        [Test]
+        public void TabelaDevolveMenosNaPancadaForte()
+        {
+            // compara a velocidade de volta logo depois da tabela, relativa à de chegada
+            double fracaoLenta = VoltaDaTabela(0.8) / 0.8, fracaoForte = VoltaDaTabela(5.0) / 5.0;
+            Assert.That(fracaoForte, Is.LessThan(fracaoLenta), $"lenta {fracaoLenta:0.00} · forte {fracaoForte:0.00}");
+        }
+
+        [Test]
+        public void BaterForaDoCentroDaMenosVelocidade()
+        {
+            var a = SoBranca(V2.Zero); a.Bater(new Tacada(Frente, 2.0));
+            var b = SoBranca(V2.Zero); b.Bater(new Tacada(Frente, 2.0, 0.45, 0));
+            Assert.That(b.Bolas[0].Vel.Len, Is.LessThan(a.Bolas[0].Vel.Len * 0.9));
+        }
+
+        [Test]
+        public void BolaRaspandoAEntradaDaCacapaDoMeioNaoCai()
+        {
+            // rolando junto à tabela lateral, devagar, passa pela caçapa do meio sem cair
+            var s = SoBranca(new V2(_mesa.MeioW - _mesa.RaioBola - 0.004, -0.4));
+            s.Bater(new Tacada(Frente, 0.62, 0, 0.4));
+            var rel = s.SimularAteParar();
+            CollectionAssert.DoesNotContain(rel.Encacapadas, 0);
+            Assert.That(s.Bolas[0].Pos.Y, Is.GreaterThan(0.1), "tem de ter passado pela boca do meio");
+        }
+
+        [Test]
+        public void PrevisaoMostraAPuxadaVoltando()
+        {
+            var s = SoBranca(new V2(0, -0.6));
+            s.Colocar(1, new V2(0, -0.3));
+            var p = Previsao.Calcular(s, new Tacada(Frente, 2.0, 0, -0.5));
+            Assert.AreEqual(1, p.BolaAtingida);
+            Assert.That(p.Branca[p.Branca.Count - 1].Y, Is.LessThan(p.PontoDeContato.Y - 0.05), "a linha da branca tem de voltar");
+            Assert.That(p.Atingida[p.Atingida.Count - 1].Y, Is.GreaterThan(-0.3 + 0.3));
         }
     }
 }

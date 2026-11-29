@@ -98,6 +98,13 @@ namespace Sinuca.EditorTools
             var jogo = new GameObject("Jogo").AddComponent<Jogo2D>();
             jogo.Camera = cam;
             jogo.TexBolaHud = discoHud;
+            // interface de vidro e ouro líquido (identidade do Áurea)
+            jogo.ShaderVidro = Shader.Find("Sinuca/UIVidro");
+            jogo.ShaderLiquido = Shader.Find("Sinuca/UILiquido");
+            jogo.MesaDesfocada = Desfocar("mesa.png", "mesa_desfocada.png", 512, 288, 6, 3);
+            jogo.FonteSans = AssetDatabase.LoadAssetAtPath<Font>("Assets/Sinuca/Fontes/Manrope-Medium.ttf");
+            jogo.FonteSansForte = AssetDatabase.LoadAssetAtPath<Font>("Assets/Sinuca/Fontes/Manrope-Bold.ttf");
+            jogo.FonteSerif = AssetDatabase.LoadAssetAtPath<Font>("Assets/Sinuca/Fontes/Cormorant-SemiBold.ttf");
             for (int i = 0; i < 8; i++)
             {
                 var s = new GameObject("Sombra_" + Bolas.Nome[i]).AddComponent<SpriteRenderer>();
@@ -179,6 +186,49 @@ namespace Sinuca.EditorTools
             ti.anisoLevel = 4;
             ti.SaveAndReimport();
             return AssetDatabase.LoadAssetAtPath<Sprite>(dst);
+        }
+
+        /// <summary>Mesa reduzida e desfocada (caixa separável, várias passadas ≈ gaussiana): o "atrás" do vidro fosco.</summary>
+        static Texture2D Desfocar(string origem, string arquivo, int w, int h, int raio, int passadas)
+        {
+            var src = new Texture2D(2, 2);
+            src.LoadImage(File.ReadAllBytes(Path.Combine(ArteFora, origem)));
+            var px = new Color[w * h];
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                    px[y * w + x] = src.GetPixelBilinear((x + .5f) / w, (y + .5f) / h);
+            Object.DestroyImmediate(src);
+            var tmp = new Color[w * h];
+            for (int k = 0; k < passadas; k++)
+            {
+                for (int y = 0; y < h; y++)
+                    for (int x = 0; x < w; x++)
+                    {
+                        Color s = default; int n = 0;
+                        for (int d = -raio; d <= raio; d++) { int xx = Mathf.Clamp(x + d, 0, w - 1); s += px[y * w + xx]; n++; }
+                        tmp[y * w + x] = s / n;
+                    }
+                for (int y = 0; y < h; y++)
+                    for (int x = 0; x < w; x++)
+                    {
+                        Color s = default; int n = 0;
+                        for (int d = -raio; d <= raio; d++) { int yy = Mathf.Clamp(y + d, 0, h - 1); s += tmp[yy * w + x]; n++; }
+                        px[y * w + x] = s / n;
+                    }
+            }
+            var t = new Texture2D(w, h, TextureFormat.RGBA32, false);
+            t.SetPixels(px); t.Apply();
+            var dst = $"{Arte}/{arquivo}";
+            File.WriteAllBytes(dst, t.EncodeToPNG());
+            Object.DestroyImmediate(t);
+            AssetDatabase.ImportAsset(dst);
+            var ti = (TextureImporter)AssetImporter.GetAtPath(dst);
+            ti.wrapMode = TextureWrapMode.Clamp;
+            ti.mipmapEnabled = false;
+            ti.alphaIsTransparency = true;
+            ti.textureCompression = TextureImporterCompression.Uncompressed;
+            ti.SaveAndReimport();
+            return AssetDatabase.LoadAssetAtPath<Texture2D>(dst);
         }
 
         static Texture2D TexturaGerada(string arquivo, int n, System.Func<float, float, Color> f)

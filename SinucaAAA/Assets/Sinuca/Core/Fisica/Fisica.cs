@@ -11,9 +11,13 @@ namespace Sinuca.Core
         public double AtritoRolamento = 0.010;  // μr pano de sinuca
         public double AtritoGiroK = 0.444;      // μsp = k · R (giro em torno do eixo vertical)
         public double RestituicaoBolas = 0.95;
-        public double AtritoBolas = 0.06;       // causa o "throw" no corte e passa efeito entre bolas
-        public double RestituicaoTabela = 0.80;
+        // Atrito bola-bola depende do escorregamento no contato (Alciatore, "TP A-14"): μ = a + b·e^(−c·v).
+        // Corte lento joga mais a bola ("throw") que corte rápido, como na mesa de verdade.
+        public double AtritoBolasA = 0.00995, AtritoBolasB = 0.108, AtritoBolasC = 1.088;
+        // Tabela: devolve menos quanto mais forte a pancada (borracha medida: ~0,93 devagar, ~0,75 forte)
+        public double RestituicaoTabelaLenta = 0.93, RestituicaoTabelaPorMs = 0.035, RestituicaoTabelaMin = 0.74;
         public double AtritoTabela = 0.20;
+        public double MassaTaco = 0.54;         // kg: a branca perde velocidade quando o taco bate fora do centro
         public double Passo = 0.0005;           // s (2000 Hz): a bola mais rápida anda < 4 mm por passo
         public double TempoMaximo = 60;
         public double SquirtPorEfeito = 0.05;   // rad de desvio da branca por unidade de efeito lateral
@@ -133,12 +137,15 @@ namespace Sinuca.Core
             var d3 = d.ComZ(0);
             var direita = (-d.Perp).ComZ(0);
             double frente = Math.Sqrt(Math.Max(0, 1 - a * a - b * b));
+            // Bater fora do centro gasta parte do golpe em giro: v = V·(1 + m/M) / (1 + m/M + 5/2·(a² + b²))
+            double mm = Mesa.MassaBola / P.MassaTaco;
+            double vBola = t.Velocidade * (1 + mm) / (1 + mm + 2.5 * (a * a + b * b));
             var r = (-d3 * frente + direita * a + V3.Up * b) * R;
             // impulso J = m·V·d no ponto r ⇒ Δω = r × J / I, I = 2/5 m R²
-            var w = r.Cross(d3) * (t.Velocidade / (0.4 * R * R));
+            var w = r.Cross(d3) * (vBola / (0.4 * R * R));
 
             ref var c = ref Bolas[0];
-            c.Vel = d * t.Velocidade;
+            c.Vel = d * vBola;
             c.W = w;
             c.Estado = EstadoMovimento.Deslizando;
         }
@@ -174,6 +181,7 @@ namespace Sinuca.Core
             Tempo += dt;
             ColisoesBolas();
             ColisoesTabelas();
+            ColisoesBolas(segundaPassada: true);   // grupos de bolas encostadas: resolve o que a tabela empurrou
             Cacapas();
             return true;
         }
@@ -234,7 +242,7 @@ namespace Sinuca.Core
             }
         }
 
-        void ColisoesBolas()
+        void ColisoesBolas(bool segundaPassada = false)
         {
             double R = Mesa.RaioBola, D = 2 * R;
             double I = 0.4 * R * R; // por unidade de massa
@@ -271,7 +279,8 @@ namespace Sinuca.Core
                     if (tl > 1e-9)
                     {
                         // massa efetiva tangencial do par: 2·(1 + R²/I) = 7 (por unidade de massa)
-                        double mag = Math.Min(P.AtritoBolas * jn, tl / 7.0);
+                        double mu = P.AtritoBolasA + P.AtritoBolasB * Math.Exp(-P.AtritoBolasC * tl);
+                        double mag = Math.Min(mu * jn, tl / 7.0);
                         jt = -tang / tl * mag;
                     }
                     var JA = -n3 * jn + jt; // impulso sobre A (por unidade de massa)
@@ -282,6 +291,7 @@ namespace Sinuca.Core
                     A.Estado = EstadoMovimento.Deslizando;
                     B.Estado = EstadoMovimento.Deslizando;
 
+                    if (segundaPassada && vn < 0.002) continue;
                     if (Relatorio.PrimeiroContato < 0)
                     {
                         if (A.Id == 0) Relatorio.PrimeiroContato = B.Id;
@@ -330,15 +340,16 @@ namespace Sinuca.Core
 
                     double vcn = VelContato().Dot(n3);
                     double jn = 0;
+                    double eTab = Math.Max(P.RestituicaoTabelaMin, P.RestituicaoTabelaLenta - P.RestituicaoTabelaPorMs * -vn);
                     if (vcn < 0)
                     {
-                        jn = -(1 + P.RestituicaoTabela) * vcn / Dv(n3).Dot(n3);
+                        jn = -(1 + eTab) * vcn / Dv(n3).Dot(n3);
                         Aplicar(n3 * jn);
                     }
                     else
                     {
                         // o ponto de contato já se afasta (muito efeito): rebate só o centro, sem torque
-                        jn = -vn * (1 + P.RestituicaoTabela);
+                        jn = -vn * (1 + eTab);
                         bV += n * jn;
                     }
                     var vc = VelContato();
@@ -370,7 +381,8 @@ namespace Sinuca.Core
                 for (int k = 0; k < cs.Count; k++)
                 {
                     var c = cs[k];
-                    if (c.Profundidade(b.Pos) > R * 0.9 && c.NaFaixaDaBoca(b.Pos, R))
+                    // cai quando o centro passa por cima do furo (o mesmo do modelo 3D); raspando a borda, não cai
+                    if ((b.Pos - c.Furo).Len < c.RaioFuro - R * 0.12 && c.Profundidade(b.Pos) > -R)
                     {
                         Relatorio.Eventos.Add(new EventoFisico { Tipo = TipoEvento.Cacapa, A = b.Id, B = c.Id, Intensidade = b.Vel.Len, T = Tempo, Onde = b.Pos });
                         b.Cacapa = c.Id;
