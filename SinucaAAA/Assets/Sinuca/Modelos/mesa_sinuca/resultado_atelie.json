@@ -1,0 +1,512 @@
+{
+ "receita": {
+  "familia": "sinuca",
+  "tipo": "mesa_sinuca",
+  "nome": "mesa_sinuca",
+  "semente": 7,
+  "descricao": "Mesa de sinuca brasileira de salão: imbuia envernizada, seis pés torneados, caçapas de couro com cantoneira de latão e marcas de madrepérola. Medidas de jogo iguais às do jogo (EspecMesa).",
+  "etiquetas": [
+   "sinuca",
+   "mesa",
+   "salao"
+  ],
+  "creditos": [],
+  "alvo": {
+   "plataformas": [
+    "unity",
+    "web"
+   ],
+   "triangulos_max": 60000,
+   "lods": 3,
+   "textura_px": 2048,
+   "formatos": [
+    "glb",
+    "fbx",
+    "blend"
+   ]
+  },
+  "parametros": {
+   "comprimento_m": 2.54,
+   "largura_m": 1.27,
+   "raio_bola_m": 0.027,
+   "boca_canto_m": 0.11,
+   "boca_meio_m": 0.118,
+   "profundidade_bico_m": 0.055,
+   "bico_canto_k": 0.45,
+   "bico_meio_k": 0.08,
+   "altura_tabela_m": 0.036,
+   "largura_borracha_m": 0.05,
+   "largura_madeira_m": 0.125,
+   "altura_pano_m": 0.8,
+   "altura_saia_m": 0.24,
+   "pes": "torneado",
+   "n_pes": 6,
+   "marcas_tabela": true,
+   "madeira": "imbuia",
+   "cantoneira": "latao",
+   "desgaste": 0.15
+  }
+ },
+ "impressao_receita": "43f68a199cd6",
+ "medidas_esperadas": {
+  "largura": 1.62,
+  "profundidade": 2.89,
+  "altura": 0.8520000000000001
+ },
+ "fonte": {
+  "pecas": [
+   "cama_pano",
+   "tabelas",
+   "madeira_tabela",
+   "saia",
+   "cacapas_couro",
+   "cantoneiras",
+   "marcas",
+   "pes"
+  ],
+  "triangulos": 25160,
+  "portoes": {
+   "aprovado": false,
+   "portoes": [
+    {
+     "grupo": "orientação",
+     "portao": "base no chão",
+     "ok": true,
+     "valor": 0.0,
+     "limite": "|z mín| ≤ 1 cm",
+     "obrigatorio": true,
+     "detalhe": "ponto mais baixo em z = 0.000 m"
+    },
+    {
+     "grupo": "orientação",
+     "portao": "pivô no centro da base",
+     "ok": true,
+     "valor": 0.0,
+     "limite": "≤ 0,25 do tamanho",
+     "obrigatorio": false,
+     "detalhe": "centro da caixa em x=0.00, y=0.00"
+    },
+    {
+     "grupo": "orientação",
+     "portao": "de pé (eixo de cima = Z)",
+     "ok": true,
+     "valor": "altura em z",
+     "limite": "Z",
+     "obrigatorio": true,
+     "detalhe": "tamanho x=1.62 y=2.89 z=0.85 m"
+    },
+    {
+     "grupo": "escala",
+     "portao": "largura",
+     "ok": true,
+     "valor": 1.62,
+     "limite": "1.620 ± 5%",
+     "obrigatorio": true,
+     "detalhe": "largura 1.620 m vs receita 1.620 m (+0.0%)"
+    },
+    {
+     "grupo": "escala",
+     "portao": "profundidade",
+     "ok": true,
+     "valor": 2.89,
+     "limite": "2.890 ± 5%",
+     "obrigatorio": true,
+     "detalhe": "profundidade 2.890 m vs receita 2.890 m (+0.0%)"
+    },
+    {
+     "grupo": "escala",
+     "portao": "altura",
+     "ok": true,
+     "valor": 0.852,
+     "limite": "0.852 ± 5%",
+     "obrigatorio": true,
+     "detalhe": "altura 0.852 m vs receita 0.852 m (-0.0%)"
+    },
+    {
+     "grupo": "malha",
+     "portao": "sem faces de área zero",
+     "ok": false,
+     "valor": 8,
+     "limite": 0,
+     "obrigatorio": true,
+     "detalhe": ""
+    },
+    {
+     "grupo": "malha",
+     "portao": "sem vértices soltos",
+     "ok": true,
+     "valor": 0,
+     "limite": 0,
+     "obrigatorio": false,
+     "detalhe": ""
+    },
+    {
+     "grupo": "malha",
+     "portao": "sem normais invertidas",
+     "ok": true,
+     "valor": 0,
+     "limite": 0,
+     "obrigatorio": true,
+     "detalhe": "0 de 49 peças fechadas com normais para dentro"
+    },
+    {
+     "grupo": "malha",
+     "portao": "arestas com no máximo 2 faces",
+     "ok": false,
+     "valor": 192,
+     "limite": 0,
+     "obrigatorio": false,
+     "detalhe": ""
+    },
+    {
+     "grupo": "malha",
+     "portao": "malha fechada (sem buraco)",
+     "ok": true,
+     "valor": 0,
+     "limite": 0,
+     "obrigatorio": false,
+     "detalhe": "0 arestas de borda aberta em 55 peças (49 fechadas)"
+    },
+    {
+     "grupo": "orçamento",
+     "portao": "triângulos",
+     "ok": true,
+     "valor": 25160,
+     "limite": "sem limite",
+     "obrigatorio": false,
+     "detalhe": ""
+    },
+    {
+     "grupo": "texturas",
+     "portao": "potência de 2 e ≤ 2048px",
+     "ok": true,
+     "valor": 0,
+     "limite": 0,
+     "obrigatorio": true,
+     "detalhe": ""
+    },
+    {
+     "grupo": "licença",
+     "portao": "origem registrada",
+     "ok": true,
+     "valor": "procedural",
+     "limite": "registrada",
+     "obrigatorio": true,
+     "detalhe": "gerado pelo código do Ateliê, sem foto nem base de terceiros"
+    }
+   ],
+   "resumo": {
+    "total": 14,
+    "reprovados": 1,
+    "avisos": 1,
+    "motivos": [
+     "malha/sem faces de área zero: 8"
+    ]
+   },
+   "medido": {
+    "triangulos": 25160,
+    "vertices": 12484,
+    "tamanho_m": [
+     1.62,
+     2.89,
+     0.852
+    ],
+    "z_min": 0.0
+   },
+   "impressao_geometria": "8c2b4914532a"
+  }
+ },
+ "jogo": {
+  "triangulos_por_lod": [
+   25096,
+   10038,
+   4304
+  ],
+  "portoes": {
+   "aprovado": true,
+   "portoes": [
+    {
+     "grupo": "orientação",
+     "portao": "base no chão",
+     "ok": true,
+     "valor": 0.0,
+     "limite": "|z mín| ≤ 1 cm",
+     "obrigatorio": true,
+     "detalhe": "ponto mais baixo em z = 0.000 m"
+    },
+    {
+     "grupo": "orientação",
+     "portao": "pivô no centro da base",
+     "ok": true,
+     "valor": 0.0,
+     "limite": "≤ 0,25 do tamanho",
+     "obrigatorio": false,
+     "detalhe": "centro da caixa em x=0.00, y=0.00"
+    },
+    {
+     "grupo": "orientação",
+     "portao": "de pé (eixo de cima = Z)",
+     "ok": true,
+     "valor": "altura em z",
+     "limite": "Z",
+     "obrigatorio": true,
+     "detalhe": "tamanho x=1.62 y=2.89 z=0.85 m"
+    },
+    {
+     "grupo": "escala",
+     "portao": "largura",
+     "ok": true,
+     "valor": 1.62,
+     "limite": "1.620 ± 5%",
+     "obrigatorio": true,
+     "detalhe": "largura 1.620 m vs receita 1.620 m (+0.0%)"
+    },
+    {
+     "grupo": "escala",
+     "portao": "profundidade",
+     "ok": true,
+     "valor": 2.89,
+     "limite": "2.890 ± 5%",
+     "obrigatorio": true,
+     "detalhe": "profundidade 2.890 m vs receita 2.890 m (+0.0%)"
+    },
+    {
+     "grupo": "escala",
+     "portao": "altura",
+     "ok": true,
+     "valor": 0.852,
+     "limite": "0.852 ± 5%",
+     "obrigatorio": true,
+     "detalhe": "altura 0.852 m vs receita 0.852 m (-0.0%)"
+    },
+    {
+     "grupo": "malha",
+     "portao": "sem faces de área zero",
+     "ok": true,
+     "valor": 0,
+     "limite": 0,
+     "obrigatorio": true,
+     "detalhe": ""
+    },
+    {
+     "grupo": "malha",
+     "portao": "sem vértices soltos",
+     "ok": true,
+     "valor": 0,
+     "limite": 0,
+     "obrigatorio": false,
+     "detalhe": ""
+    },
+    {
+     "grupo": "malha",
+     "portao": "sem normais invertidas",
+     "ok": true,
+     "valor": 0,
+     "limite": 0,
+     "obrigatorio": true,
+     "detalhe": "0 de 49 peças fechadas com normais para dentro"
+    },
+    {
+     "grupo": "malha",
+     "portao": "arestas com no máximo 2 faces",
+     "ok": false,
+     "valor": 192,
+     "limite": 0,
+     "obrigatorio": false,
+     "detalhe": ""
+    },
+    {
+     "grupo": "malha",
+     "portao": "malha fechada (sem buraco)",
+     "ok": true,
+     "valor": 0,
+     "limite": 0,
+     "obrigatorio": false,
+     "detalhe": "0 arestas de borda aberta em 55 peças (49 fechadas)"
+    },
+    {
+     "grupo": "UV",
+     "portao": "todo objeto tem UV",
+     "ok": true,
+     "valor": 0,
+     "limite": 0,
+     "obrigatorio": true,
+     "detalhe": ""
+    },
+    {
+     "grupo": "UV",
+     "portao": "densidade de textura uniforme",
+     "ok": true,
+     "valor": 1.04,
+     "limite": "≤ 2×",
+     "obrigatorio": true,
+     "detalhe": "mesa_sinuca_LOD0: 1.04×"
+    },
+    {
+     "grupo": "UV",
+     "portao": "sem sobreposição",
+     "ok": true,
+     "valor": "0.20%",
+     "limite": "≤ 1%",
+     "obrigatorio": true,
+     "detalhe": ""
+    },
+    {
+     "grupo": "UV",
+     "portao": "dentro do quadrado 0–1",
+     "ok": true,
+     "valor": "ok",
+     "limite": "0–1",
+     "obrigatorio": false,
+     "detalhe": ""
+    },
+    {
+     "grupo": "texturas",
+     "portao": "potência de 2 e ≤ 2048px",
+     "ok": true,
+     "valor": 0,
+     "limite": 0,
+     "obrigatorio": true,
+     "detalhe": ""
+    },
+    {
+     "grupo": "licença",
+     "portao": "origem registrada",
+     "ok": true,
+     "valor": "procedural",
+     "limite": "registrada",
+     "obrigatorio": true,
+     "detalhe": "gerado pelo código do Ateliê, sem foto nem base de terceiros"
+    },
+    {
+     "grupo": "orçamento",
+     "portao": "triângulos LOD0",
+     "ok": true,
+     "valor": 25096,
+     "limite": "≤ 60000",
+     "obrigatorio": true,
+     "detalhe": ""
+    },
+    {
+     "grupo": "orçamento",
+     "portao": "triângulos LOD1",
+     "ok": true,
+     "valor": 10038,
+     "limite": "≤ 20000",
+     "obrigatorio": true,
+     "detalhe": ""
+    },
+    {
+     "grupo": "orçamento",
+     "portao": "triângulos LOD2",
+     "ok": true,
+     "valor": 4304,
+     "limite": "≤ 6666",
+     "obrigatorio": true,
+     "detalhe": ""
+    },
+    {
+     "grupo": "orçamento",
+     "portao": "LODs presentes",
+     "ok": true,
+     "valor": 3,
+     "limite": "3",
+     "obrigatorio": false,
+     "detalhe": ""
+    }
+   ],
+   "resumo": {
+    "total": 19,
+    "reprovados": 0,
+    "avisos": 2,
+    "motivos": []
+   },
+   "medido": {
+    "triangulos": 25096,
+    "vertices": 12452,
+    "tamanho_m": [
+     1.62,
+     2.89,
+     0.852
+    ],
+    "z_min": 0.0
+   },
+   "impressao_geometria": "26261787e455"
+  }
+ },
+ "arquivos": {
+  "texturas": {
+   "cor": "mesa_sinuca_cor.png",
+   "orm": "mesa_sinuca_orm.png",
+   "normal": "mesa_sinuca_normal.png"
+  },
+  "glb": "mesa_sinuca.glb",
+  "glb_web": "mesa_sinuca_web.glb",
+  "fbx": "mesa_sinuca.fbx"
+ },
+ "vistas": [
+  {
+   "vista": "frente",
+   "arquivo": "vista_frente.png",
+   "foco": "frente"
+  },
+  {
+   "vista": "tres_quartos",
+   "arquivo": "vista_tres_quartos.png",
+   "foco": "tres_quartos"
+  },
+  {
+   "vista": "lado",
+   "arquivo": "vista_lado.png",
+   "foco": "lado"
+  },
+  {
+   "vista": "tras",
+   "arquivo": "vista_tras.png",
+   "foco": "tras"
+  },
+  {
+   "vista": "de_cima",
+   "arquivo": "vista_de_cima.png",
+   "foco": "de_cima"
+  },
+  {
+   "vista": "detalhe_1",
+   "arquivo": "vista_detalhe_1.png",
+   "foco": "cacapa_canto"
+  },
+  {
+   "vista": "detalhe_2",
+   "arquivo": "vista_detalhe_2.png",
+   "foco": "cacapa_meio"
+  },
+  {
+   "vista": "noite",
+   "arquivo": "vista_noite.png",
+   "foco": "noite"
+  }
+ ],
+ "detalhes": [
+  [
+   "cacapa_canto",
+   [
+    0.5871566653251648,
+    1.2221567153930664,
+    0.8
+   ],
+   0.32
+  ],
+  [
+   "cacapa_meio",
+   [
+    0.6040250086784362,
+    0.0,
+    0.8
+   ],
+   0.3
+  ]
+ ],
+ "notas": [],
+ "blender": "5.2.2 LTS",
+ "segundos": 469.2
+}

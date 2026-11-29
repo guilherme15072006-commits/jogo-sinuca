@@ -1,0 +1,9 @@
+{
+  "name": "Sinuca.Editor",
+  "rootNamespace": "Sinuca.EditorTools",
+  "references": ["Sinuca.Core", "Sinuca.Game", "Unity.RenderPipelines.Universal.Runtime", "Unity.RenderPipelines.Core.Runtime"],
+  "includePlatforms": ["Editor"],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "autoReferenced": true
+}

@@ -1,0 +1,10 @@
+SinucaAAA/[Ll]ibrary/
+SinucaAAA/[Tt]emp/
+SinucaAAA/[Ll]ogs/
+SinucaAAA/[Uu]serSettings/
+SinucaAAA/[Bb]uilds/
+SinucaAAA/*.csproj
+SinucaAAA/*.slnx
+*.log
+*.xml
+SinucaAAA/Data/
