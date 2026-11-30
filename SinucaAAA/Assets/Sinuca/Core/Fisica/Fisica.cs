@@ -67,6 +67,11 @@ namespace Sinuca.Core
         public readonly List<int> Encacapadas = new List<int>(); // em ordem
         public readonly List<EventoFisico> Eventos = new List<EventoFisico>();
         public int TabelasAntesDoPrimeiroContato;
+        public double TempoPrimeiroContato = -1;
+        /// <summary>Bolas (qualquer uma, inclusive a branca) que tocaram tabela depois do primeiro contato.</summary>
+        public readonly HashSet<int> TabelaDepoisDoContato = new HashSet<int>();
+        /// <summary>Bolas-objeto que tocaram tabela em algum momento (saída da bola 8: 4 bolas na tabela).</summary>
+        public readonly HashSet<int> BolasQueTocaramTabela = new HashSet<int>();
         public double Duracao;
         public bool BrancaEncacapada => Encacapadas.Contains(0);
     }
@@ -87,16 +92,17 @@ namespace Sinuca.Core
         const double VelParada = 0.002;   // m/s
         const double GiroParado = 0.2;    // rad/s
 
-        public Simulador(EspecMesa mesa, ParametrosFisica p = null)
+        /// <param name="bolas">8 na sinuca (branca + 7), 16 na bola 8 (branca + 15).</param>
+        public Simulador(EspecMesa mesa, ParametrosFisica p = null, int bolas = 8)
         {
             Mesa = mesa; P = p ?? new ParametrosFisica();
-            Bolas = new BolaFis[8];
-            for (int i = 0; i < 8; i++) Bolas[i] = new BolaFis { Id = i, NaMesa = false, Cacapa = -1 };
+            Bolas = new BolaFis[bolas];
+            for (int i = 0; i < bolas; i++) Bolas[i] = new BolaFis { Id = i, NaMesa = false, Cacapa = -1 };
         }
 
         public Simulador Clonar()
         {
-            var s = new Simulador(Mesa, P) { Tempo = Tempo };
+            var s = new Simulador(Mesa, P, Bolas.Length) { Tempo = Tempo };
             s.Bolas = (BolaFis[])Bolas.Clone();
             return s;
         }
@@ -252,6 +258,7 @@ namespace Sinuca.Core
                 for (int j = i + 1; j < Bolas.Length; j++)
                 {
                     if (!Bolas[j].NaMesa) continue;
+                    if (Bolas[i].Estado == EstadoMovimento.Parada && Bolas[j].Estado == EstadoMovimento.Parada) continue;
                     ref var A = ref Bolas[i];
                     ref var B = ref Bolas[j];
                     var dp = B.Pos - A.Pos;
@@ -296,6 +303,7 @@ namespace Sinuca.Core
                     {
                         if (A.Id == 0) Relatorio.PrimeiroContato = B.Id;
                         else if (B.Id == 0) Relatorio.PrimeiroContato = A.Id;
+                        if (Relatorio.PrimeiroContato >= 0) Relatorio.TempoPrimeiroContato = Tempo;
                     }
                     Relatorio.Eventos.Add(new EventoFisico { Tipo = TipoEvento.BolaBola, A = A.Id, B = B.Id, Intensidade = vn, T = Tempo, Onde = A.Pos + n * R });
                 }
@@ -365,6 +373,8 @@ namespace Sinuca.Core
                     b.Estado = EstadoMovimento.Deslizando;
 
                     if (b.Id == 0 && Relatorio.PrimeiroContato < 0) Relatorio.TabelasAntesDoPrimeiroContato++;
+                    if (Relatorio.PrimeiroContato >= 0) Relatorio.TabelaDepoisDoContato.Add(b.Id);
+                    if (b.Id != 0) Relatorio.BolasQueTocaramTabela.Add(b.Id);
                     Relatorio.Eventos.Add(new EventoFisico { Tipo = seg.Bico ? TipoEvento.Bico : TipoEvento.Tabela, A = b.Id, B = -1, Intensidade = -vn, T = Tempo, Onde = q });
                 }
             }

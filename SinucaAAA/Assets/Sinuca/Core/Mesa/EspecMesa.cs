@@ -53,6 +53,35 @@ namespace Sinuca.Core
     /// </summary>
     public sealed class EspecMesa
     {
+        /// <summary>Mesa de sinuca brasileira (padrão do jogo até aqui): bola de 54 mm, bocas apertadas.</summary>
+        public static EspecMesa Sinuca() => new EspecMesa();
+
+        /// <summary>
+        /// Mesa de pool de 9 pés (bola 8, regras WPA): bola de 57,15 mm, boca de canto 4,6" e do meio 5,1".
+        /// Linha de cabeceira a 1/4 do comprimento (a branca sai de trás dela), ponto do pé a 1/4 do outro lado.
+        /// </summary>
+        public static EspecMesa Pool() => new EspecMesa
+        {
+            RaioBola = 0.028575, MassaBola = 0.17, BocaCanto = 0.117, BocaMeio = 0.130, ProfundidadeBico = 0.05,
+            AlturaTabela = 0.0365,
+        };
+
+        /// <summary>
+        /// Mesa do jogo 2D: a mesa de sinuca desenhada (bocas e furos do modelo do Ateliê) com bolas maiores (62 mm),
+        /// para ler bem no celular. O furo das caçapas continua o mesmo do desenho (raio 58 mm).
+        /// </summary>
+        public static EspecMesa Jogo2D()
+        {
+            var e = new EspecMesa { RaioBola = 0.031, MassaBola = 0.17 };
+            e.RaioFuroEmBolas = 0.027 * 2.15 / e.RaioBola;
+            return e;
+        }
+
+        /// <summary>Linha de cabeceira (pool): a branca na mão na saída fica atrás dela (Y menor).</summary>
+        public double YLinhaCabeceira => -Comprimento / 4;
+        /// <summary>Ponto do pé (pool): onde fica a bola da frente do triângulo.</summary>
+        public V2 PontoDoPe => new V2(0, Comprimento / 4);
+
         public double Comprimento = 2.54;    // campo de jogo, nariz a nariz da tabela (m)
         public double Largura = 1.27;
         public double RaioBola = 0.027;       // bola de 54 mm

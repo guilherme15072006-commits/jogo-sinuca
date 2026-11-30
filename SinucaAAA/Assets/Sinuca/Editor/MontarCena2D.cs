@@ -9,8 +9,9 @@ using UnityEngine.Rendering.Universal;
 namespace Sinuca.EditorTools
 {
     /// <summary>
-    /// Cena 2D para celular deitado: só a mesa na tela (imagem renderizada do modelo do Ateliê), bolas com o shader
-    /// Bola2D, sombras, taco, linhas de mira. Arte em Sinuca/arte2d (saída de ferramentas/render_topo.py).
+    /// Cena 2D para celular deitado (estilo "clube clássico flat"): mesa de bola 8 e de sinuca desenhadas a partir das
+    /// medidas da física (ferramentas/arte_flat.py → arte2d/), 16 bolas com o shader Bola2D (números e listras),
+    /// sombras, taco, linhas de mira e marcas para cantar a caçapa da 8.
     ///     Unity -batchmode -executeMethod Sinuca.EditorTools.MontarCena2D.Tudo
     /// </summary>
     public static class MontarCena2D
@@ -18,8 +19,6 @@ namespace Sinuca.EditorTools
         const string Arte = "Assets/Sinuca/Arte2D";
         const string Cena = "Assets/Sinuca/Cenas/Mesa2D.unity";
         static string ArteFora => Path.GetFullPath(Path.Combine(Application.dataPath, "..", "..", "arte2d"));
-
-        // escalas das imagens (ver render_topo.py)
         const float PxPorMetroMesa = 4096f / 3.2f;
         const float ComprimentoTaco = 1.45f;
 
@@ -33,34 +32,33 @@ namespace Sinuca.EditorTools
             PlayerSettings.allowedAutorotateToLandscapeLeft = true;
             PlayerSettings.allowedAutorotateToLandscapeRight = true;
 
-            var mesa = Sprite("mesa.png", PxPorMetroMesa, new Vector2(.5f, .5f));
+            // mesa e taco realistas (modelos do Ateliê renderizados de cima): a mesma mesa serve às duas modalidades
+            var mesaPool = Sprite("mesa.png", PxPorMetroMesa, new Vector2(.5f, .5f));
+            var mesaSinuca = mesaPool;
             var taco = Sprite("taco.png", 4096f / (ComprimentoTaco * 1.01f), new Vector2(.5f + .5f / 1.01f, .5f), comprimir: false);
             var sombra = SpriteGerado("sombra.png", 128, (x, y) =>
             {
                 float d = Mathf.Sqrt(x * x + y * y);
-                float a = Mathf.Clamp01(1 - Mathf.SmoothStep(0.45f, 1f, d)) * 0.55f;
-                return new Color(0, 0, 0, a);
+                return new Color(0, 0, 0, Mathf.Clamp01(1 - Mathf.SmoothStep(0.45f, 1f, d)) * 0.55f);
             }, 128f / (2 * 0.027f * 1.35f));
             var anel = SpriteGerado("anel.png", 256, (x, y) =>
             {
                 float d = Mathf.Sqrt(x * x + y * y);
-                float a = Mathf.Clamp01(1 - Mathf.Abs(d - 0.93f) / 0.05f);
-                return new Color(1, 1, 1, a * 0.85f);
+                return new Color(1, 1, 1, Mathf.Clamp01(1 - Mathf.Abs(d - 0.93f) / 0.05f) * 0.85f);
             }, 256f);
-            var discoHud = TexturaGerada("disco_hud.png", 128, (x, y) =>
+            var anelGrosso = SpriteGerado("anel_grosso.png", 256, (x, y) =>
             {
                 float d = Mathf.Sqrt(x * x + y * y);
-                float a = Mathf.Clamp01((1 - d) * 40f);
-                float luz = Mathf.Lerp(1.15f, .7f, Mathf.Clamp01((x * .5f - y * .6f + 1) / 2));
-                return new Color(luz, luz, luz, a);
+                return new Color(1, 1, 1, Mathf.Clamp01(1 - Mathf.Abs(d - 0.85f) / 0.12f));
+            }, 256f);
+            var circulo = TexturaGerada("disco_hud.png", 128, (x, y) =>
+            {
+                float d = Mathf.Sqrt(x * x + y * y);
+                return new Color(1, 1, 1, Mathf.Clamp01((1 - d) * 40f));
             });
+            var numeros = Textura("numeros.png");
 
-            var sh = Shader.Find("Sinuca/Bola2D");
-            // material de sprite que funciona no renderizador 3D do URP (o padrão de sprite do URP 2D desenha errado)
-            var linhaMat = AssetDatabase.LoadAssetAtPath<Material>(Arte + "/Linha.mat");
-            if (!linhaMat) { linhaMat = new Material(Shader.Find("Sprites/Default")); AssetDatabase.CreateAsset(linhaMat, Arte + "/Linha.mat"); }
-            // um material por sprite, com a textura no próprio material: o SRP Batcher ignora a textura que o
-            // SpriteRenderer passa por bloco de propriedades e desenharia todos com a mesma imagem
+            // um material por sprite, com a textura no próprio material (o SRP Batcher ignora a textura por bloco)
             Material MatSprite(string nome, Sprite sp)
             {
                 var c = $"{Arte}/Sprite_{nome}.mat";
@@ -70,10 +68,8 @@ namespace Sinuca.EditorTools
                 EditorUtility.SetDirty(m);
                 return m;
             }
-            var matMesa = MatSprite("mesa", mesa);
-            var matTaco = MatSprite("taco", taco);
-            var matSombra = MatSprite("sombra", sombra);
-            var matAnel = MatSprite("anel", anel);
+            var linhaMat = AssetDatabase.LoadAssetAtPath<Material>(Arte + "/Linha.mat");
+            if (!linhaMat) { linhaMat = new Material(Shader.Find("Sprites/Default")); AssetDatabase.CreateAsset(linhaMat, Arte + "/Linha.mat"); }
 
             Directory.CreateDirectory("Assets/Sinuca/Cenas");
             var cena = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
@@ -81,7 +77,7 @@ namespace Sinuca.EditorTools
             var cam = new GameObject("Camera").AddComponent<Camera>();
             cam.tag = "MainCamera";
             cam.orthographic = true;
-            cam.orthographicSize = 0.85f;
+            cam.orthographicSize = 0.95f;
             cam.transform.position = new Vector3(0, 0, -10);
             cam.clearFlags = CameraClearFlags.SolidColor;
             cam.backgroundColor = new Color(.055f, .045f, .04f);
@@ -90,50 +86,54 @@ namespace Sinuca.EditorTools
             cd.antialiasing = AntialiasingMode.SubpixelMorphologicalAntiAliasing;
             cam.gameObject.AddComponent<AudioListener>();
 
-            var mesaGo = new GameObject("Mesa").AddComponent<SpriteRenderer>();
-            mesaGo.sprite = mesa;
-            mesaGo.sortingOrder = 0;
-            mesaGo.sharedMaterial = matMesa;
+            var mesa = new GameObject("Mesa").AddComponent<SpriteRenderer>();
+            mesa.sprite = mesaPool;
+            mesa.sharedMaterial = MatSprite("mesa", mesaPool);
+            mesa.sortingOrder = 0;
 
             var jogo = new GameObject("Jogo").AddComponent<Jogo2D>();
             jogo.Camera = cam;
-            jogo.TexBolaHud = discoHud;
-            // interface de vidro e ouro líquido (identidade do Áurea)
+            jogo.SpriteMesa = mesa;
+            jogo.MesaPool = mesaPool;
+            jogo.MesaSinuca = mesaSinuca;
+            jogo.TexCirculo = circulo;
+            jogo.Numeros = numeros;
             jogo.ShaderVidro = Shader.Find("Sinuca/UIVidro");
             jogo.ShaderLiquido = Shader.Find("Sinuca/UILiquido");
             jogo.MesaDesfocada = Desfocar("mesa.png", "mesa_desfocada.png", 512, 288, 6, 3);
-            jogo.FonteSans = AssetDatabase.LoadAssetAtPath<Font>("Assets/Sinuca/Fontes/Manrope-Medium.ttf");
-            jogo.FonteSansForte = AssetDatabase.LoadAssetAtPath<Font>("Assets/Sinuca/Fontes/Manrope-Bold.ttf");
+            jogo.FonteNormal = AssetDatabase.LoadAssetAtPath<Font>("Assets/Sinuca/Fontes/Manrope-Medium.ttf");
+            jogo.FonteForte = AssetDatabase.LoadAssetAtPath<Font>("Assets/Sinuca/Fontes/Manrope-Bold.ttf");
             jogo.FonteSerif = AssetDatabase.LoadAssetAtPath<Font>("Assets/Sinuca/Fontes/Cormorant-SemiBold.ttf");
-            for (int i = 0; i < 8; i++)
+
+            var sh = Shader.Find("Sinuca/Bola2D");
+            var matSombra = MatSprite("sombra", sombra);
+            for (int i = 0; i < 16; i++)
             {
-                var s = new GameObject("Sombra_" + Bolas.Nome[i]).AddComponent<SpriteRenderer>();
+                var s = new GameObject("Sombra" + i).AddComponent<SpriteRenderer>();
                 s.sprite = sombra; s.sortingOrder = 1; s.sharedMaterial = matSombra;
                 jogo.Sombras[i] = s.transform;
 
                 var q = GameObject.CreatePrimitive(PrimitiveType.Quad);
-                q.name = "Bola_" + Bolas.Nome[i];
+                q.name = "Bola" + i;
                 Object.DestroyImmediate(q.GetComponent<Collider>());
-                var caminho = $"{Arte}/Bola2D_{Bolas.Nome[i]}.mat";
+                var caminho = $"{Arte}/Bola2D_{i}.mat";
                 var m = AssetDatabase.LoadAssetAtPath<Material>(caminho);
                 if (!m) { m = new Material(sh); AssetDatabase.CreateAsset(m, caminho); }
                 m.shader = sh;
-                m.SetColor("_Cor", Jogo2D.CorBola(i));
-                m.SetFloat("_ComPinta", i == 0 ? 0 : 1);
-                m.SetFloat("_Pinta", .91f);
+                m.SetTexture("_Numeros", numeros);
                 EditorUtility.SetDirty(m);
                 var mr = q.GetComponent<MeshRenderer>();
                 mr.sharedMaterial = m;
                 mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 mr.receiveShadows = false;
-                q.transform.localScale = Vector3.one * 0.054f;
+                q.transform.localScale = Vector3.one * 0.062f;
                 jogo.Bolas[i] = q.transform;
             }
 
             var tacoGo = new GameObject("Taco").AddComponent<SpriteRenderer>();
             tacoGo.sprite = taco; tacoGo.sortingOrder = 5;
-            tacoGo.sharedMaterial = matTaco;
-            jogo.Taco = tacoGo.transform;
+            tacoGo.sharedMaterial = MatSprite("taco", taco);
+            jogo.Taco = tacoGo;
 
             LineRenderer Linha(string nome, Color cor, float largura)
             {
@@ -146,12 +146,20 @@ namespace Sinuca.EditorTools
                 lr.useWorldSpace = true;
                 return lr;
             }
-            jogo.Guia = Linha("Guia", new Color(1, 1, 1, .75f), 0.003f);
-            jogo.GuiaVisada = Linha("GuiaVisada", Color.white, 0.003f);
-            jogo.GuiaBranca = Linha("GuiaBranca", new Color(1, 1, 1, .45f), 0.002f);
+            jogo.Guia = Linha("Guia", new Color(1, 1, 1, .8f), 0.0035f);
+            jogo.GuiaVisada = Linha("GuiaVisada", Color.white, 0.0035f);
+            jogo.GuiaBranca = Linha("GuiaBranca", new Color(1, 1, 1, .5f), 0.0025f);
             var fantasma = new GameObject("Fantasma").AddComponent<SpriteRenderer>();
-            fantasma.sprite = anel; fantasma.sortingOrder = 4; fantasma.sharedMaterial = matAnel;
+            fantasma.sprite = anel; fantasma.sortingOrder = 4; fantasma.sharedMaterial = MatSprite("anel", anel);
             jogo.Fantasma = fantasma.transform;
+            var matAnelGrosso = MatSprite("anel_grosso", anelGrosso);
+            for (int k = 0; k < 6; k++)
+            {
+                var mc = new GameObject("MarcaCacapa" + k).AddComponent<SpriteRenderer>();
+                mc.sprite = anelGrosso; mc.sortingOrder = 6; mc.sharedMaterial = matAnelGrosso;
+                mc.gameObject.SetActive(false);
+                jogo.MarcasCacapa[k] = mc;
+            }
 
             EditorSceneManager.SaveScene(cena, Cena);
             EditorBuildSettings.scenes = new[]
@@ -188,7 +196,22 @@ namespace Sinuca.EditorTools
             return AssetDatabase.LoadAssetAtPath<Sprite>(dst);
         }
 
-        /// <summary>Mesa reduzida e desfocada (caixa separável, várias passadas ≈ gaussiana): o "atrás" do vidro fosco.</summary>
+        static Texture2D Textura(string arquivo)
+        {
+            var dst = $"{Arte}/{arquivo}";
+            File.Copy(Path.Combine(ArteFora, arquivo), dst, true);
+            AssetDatabase.ImportAsset(dst);
+            var ti = (TextureImporter)AssetImporter.GetAtPath(dst);
+            ti.textureType = TextureImporterType.Default;
+            ti.alphaIsTransparency = true;
+            ti.mipmapEnabled = true;
+            ti.wrapMode = TextureWrapMode.Clamp;
+            ti.textureCompression = TextureImporterCompression.Uncompressed;
+            ti.SaveAndReimport();
+            return AssetDatabase.LoadAssetAtPath<Texture2D>(dst);
+        }
+
+        /// <summary>Mesa reduzida e desfocada (caixa separável, várias passadas): o "atrás" do vidro fosco.</summary>
         static Texture2D Desfocar(string origem, string arquivo, int w, int h, int raio, int passadas)
         {
             var src = new Texture2D(2, 2);
@@ -205,14 +228,14 @@ namespace Sinuca.EditorTools
                     for (int x = 0; x < w; x++)
                     {
                         Color s = default; int n = 0;
-                        for (int d = -raio; d <= raio; d++) { int xx = Mathf.Clamp(x + d, 0, w - 1); s += px[y * w + xx]; n++; }
+                        for (int d = -raio; d <= raio; d++) { s += px[y * w + Mathf.Clamp(x + d, 0, w - 1)]; n++; }
                         tmp[y * w + x] = s / n;
                     }
                 for (int y = 0; y < h; y++)
                     for (int x = 0; x < w; x++)
                     {
                         Color s = default; int n = 0;
-                        for (int d = -raio; d <= raio; d++) { int yy = Mathf.Clamp(y + d, 0, h - 1); s += tmp[yy * w + x]; n++; }
+                        for (int d = -raio; d <= raio; d++) { s += tmp[Mathf.Clamp(y + d, 0, h - 1) * w + x]; n++; }
                         px[y * w + x] = s / n;
                     }
             }
@@ -259,51 +282,6 @@ namespace Sinuca.EditorTools
             ti.spritePixelsPerUnit = ppu;
             ti.SaveAndReimport();
             return AssetDatabase.LoadAssetAtPath<Sprite>(dst);
-        }
-
-        /// <summary>Foto de celular deitado (2400×1080) com as bolas nas marcas, para conferir o visual.</summary>
-        [MenuItem("Sinuca/2D/Foto da cena 2D")]
-        public static void Foto()
-        {
-            EditorSceneManager.OpenScene(Cena);
-            var jogo = Object.FindFirstObjectByType<Jogo2D>();
-            var cam = jogo.Camera;
-            var e = new EspecMesa();
-            int w = 2400, h = 1080;
-            float aspecto = (float)w / h;
-            cam.orthographicSize = Mathf.Max(1.62f / 2 * 1.06f, 2.89f / 2 * 1.04f / aspecto);
-            float R = (float)e.RaioBola;
-            for (int i = 0; i < 8; i++)
-            {
-                var p = i == 0 ? new V2(0.06, e.YLinhaFundo - 0.12) : e.Marca(i);
-                var t = Jogo2D.Tela(p);
-                jogo.Bolas[i].position = new Vector3(t.x, t.y, -0.1f);
-                jogo.Bolas[i].localScale = new Vector3(2 * R, 2 * R, 1);
-                jogo.Bolas[i].GetComponent<Renderer>().sharedMaterial.SetMatrix("_Rot", Matrix4x4.Rotate(Quaternion.Euler(60 + i * 23, i * 41, 0)));
-                jogo.Sombras[i].position = new Vector3(t.x + R * .18f, t.y - R * .22f, -0.05f);
-            }
-            // taco mirando a vermelha
-            var b0 = jogo.Bolas[0].position;
-            var dir = (jogo.Bolas[1].position - b0); dir.z = 0; dir.Normalize();
-            jogo.Taco.position = b0 - dir * (R + 0.05f) + new Vector3(0, 0, -0.1f);
-            jogo.Taco.rotation = Quaternion.FromToRotation(Vector3.right, dir);
-            jogo.Guia.positionCount = 2;
-            jogo.Guia.SetPosition(0, b0); jogo.Guia.SetPosition(1, jogo.Bolas[1].position - dir * 2 * R);
-            jogo.Fantasma.position = jogo.Bolas[1].position - dir * 2 * R;
-            jogo.Fantasma.localScale = Vector3.one * 2 * R;
-            jogo.GuiaVisada.enabled = false; jogo.GuiaBranca.enabled = false;
-
-            var rt = new RenderTexture(w, h, 24, RenderTextureFormat.ARGB32) { antiAliasing = 4 };
-            cam.targetTexture = rt;
-            cam.Render();
-            RenderTexture.active = rt;
-            var tex = new Texture2D(w, h, TextureFormat.RGB24, false);
-            tex.ReadPixels(new Rect(0, 0, w, h), 0, 0); tex.Apply();
-            var saida = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "..", "capturas"));
-            Directory.CreateDirectory(saida);
-            File.WriteAllBytes(Path.Combine(saida, "foto_2d.png"), tex.EncodeToPNG());
-            cam.targetTexture = null; RenderTexture.active = null;
-            Debug.Log("[Sinuca] foto 2D: " + Path.Combine(saida, "foto_2d.png"));
         }
     }
 }

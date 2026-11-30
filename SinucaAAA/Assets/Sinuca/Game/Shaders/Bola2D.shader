@@ -1,15 +1,19 @@
-// Bola de sinuca vista de cima, desenhada num quadrado: esfera com luz da luminária, brilho de verniz, reflexo da
-// sala e duas "pintas" brancas presas ao corpo da bola (giram com a rotação real da física, _Rot).
-// Espaço da vista: x para a direita, y para cima na tela, z saindo da tela (para a câmera).
+// Bola vista de cima, desenhada num quadrado: esfera com luz suave (estilo flat do jogo), número num círculo branco
+// nos dois polos e, nas listradas, a faixa colorida no equador. Tudo preso ao corpo da bola: gira com a física (_Rot).
+// Espaço da vista: x para a direita, y para cima na tela, z saindo da tela.
 Shader "Sinuca/Bola2D"
 {
     Properties
     {
         _Cor ("Cor", Color) = (0.7, 0.03, 0.03, 1)
-        _Pinta ("Tamanho da pinta (cos)", Range(0.5, 1)) = 0.91
-        _ComPinta ("Com pinta", Float) = 1
+        _Listrada ("Listrada", Float) = 0
+        _Numero ("Número (0 = sem)", Float) = 1
+        _Numeros ("Atlas de números 4x4", 2D) = "white" {}
+        _Circulo ("Tamanho do círculo do número (cos)", Range(0.5, 1)) = 0.84
+        _Faixa ("Meia largura da faixa (|z|)", Range(0, 1)) = 0.52
         _Luz ("Direção da luz", Vector) = (-0.25, 0.3, 1, 0)
-        _Brilho ("Brilho do verniz", Range(0, 2)) = 1
+        _Brilho ("Brilho", Range(0, 2)) = 0.8
+        _Escurecer ("Escurecer (caindo na caçapa)", Range(0, 1)) = 0
     }
     SubShader
     {
@@ -25,13 +29,13 @@ Shader "Sinuca/Bola2D"
             #pragma fragment frag
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 
+            TEXTURE2D(_Numeros); SAMPLER(sampler_Numeros);
             CBUFFER_START(UnityPerMaterial)
                 float4 _Cor;
-                float _Pinta;
-                float _ComPinta;
+                float _Listrada, _Numero, _Circulo, _Faixa, _Brilho, _Escurecer;
                 float4 _Luz;
-                float _Brilho;
-                float4x4 _Rot;   // corpo → vista
+                float4x4 _Rot;
+                float4 _Numeros_ST;
             CBUFFER_END
 
             struct A { float4 pos : POSITION; float2 uv : TEXCOORD0; };
@@ -47,42 +51,44 @@ Shader "Sinuca/Bola2D"
 
             float4 frag(V i) : SV_Target
             {
-                float r2 = dot(i.uv, i.uv);
-                float aa = fwidth(sqrt(r2)) * 1.5;
-                float alfa = 1 - smoothstep(1 - aa, 1, sqrt(r2));
+                float r = length(i.uv);
+                float aa = fwidth(r) * 1.5;
+                float alfa = 1 - smoothstep(1 - aa, 1, r);
                 if (alfa <= 0) discard;
-                float3 n = float3(i.uv, sqrt(saturate(1 - r2)));
+                float3 n = float3(i.uv, sqrt(saturate(1 - r * r)));
+                float3 p = mul(transpose((float3x3)_Rot), n);   // ponto do corpo da bola
 
-                // ponto do corpo da bola que aparece neste pixel
-                float3 p = mul(transpose((float3x3)_Rot), n);
+                float3 branco = float3(0.96, 0.95, 0.91);
                 float3 cor = _Cor.rgb;
-                if (_ComPinta > 0.5)
+                float az = abs(p.z);
+                if (_Listrada > 0.5)
                 {
-                    float c = abs(p.z);                       // duas pintas, nos polos do eixo z do corpo
-                    float borda = fwidth(c) * 1.5;
-                    float pinta = smoothstep(_Pinta - borda, _Pinta + borda, c);
-                    float aro = smoothstep(_Pinta - 0.015 - borda, _Pinta - 0.015, c) * (1 - pinta) * 0.6;
-                    cor = lerp(cor, float3(0.95, 0.94, 0.9), pinta);
-                    cor = lerp(cor, cor * 0.55, aro);
+                    float b = fwidth(az) * 1.2;
+                    cor = lerp(cor, branco, smoothstep(_Faixa - b, _Faixa + b, az));
+                }
+                if (_Numero > 0.5)
+                {
+                    float b = fwidth(az) * 1.2;
+                    float dentro = smoothstep(_Circulo - b, _Circulo + b, az);
+                    cor = lerp(cor, branco, dentro);
+                    // número: coordenadas no plano tangente do polo, giradas com a bola
+                    float s = sqrt(1 - _Circulo * _Circulo);
+                    float2 q = float2(p.x, p.y) * sign(p.z) / s;          // −1..1 dentro do círculo
+                    float2 uv = q * 0.5 * 0.92 + 0.5;
+                    float k = round(_Numero);
+                    float2 celula = float2(fmod(k, 4), 3 - floor(k / 4));
+                    float4 num = SAMPLE_TEXTURE2D(_Numeros, sampler_Numeros, (celula + uv) / 4);
+                    cor = lerp(cor, num.rgb, num.a * dentro);
                 }
 
+                // luz suave de estilo flat: difuso "embrulhado" + um brilho pequeno
                 float3 L = normalize(_Luz.xyz);
+                float dif = saturate(dot(n, L) * 0.6 + 0.45);
                 float3 H = normalize(L + float3(0, 0, 1));
-                float dif = saturate(dot(n, L));
-                // a metade de baixo recebe a luz verde que volta do pano
-                float pano = saturate(-n.z * 0.0 + (1 - n.z)) * 0.18;
-                float3 luz = cor * (0.22 + 0.85 * dif) + float3(0.02, 0.09, 0.04) * pano;
-                float nh = saturate(dot(n, H));
-                float esp = pow(nh, 220) * 1.4 + pow(nh, 28) * 0.12;
-                // reflexo das outras duas cúpulas (luminária de três) ao longo do comprimento da mesa
-                float3 L2 = normalize(float3(L.x + 0.55, L.y, L.z));
-                float3 L3 = normalize(float3(L.x - 0.55, L.y, L.z));
-                esp += pow(saturate(dot(n, normalize(L2 + float3(0, 0, 1)))), 260) * 0.6;
-                esp += pow(saturate(dot(n, normalize(L3 + float3(0, 0, 1)))), 260) * 0.6;
-                float fres = pow(1 - n.z, 4);
-                float3 final = luz + (esp * _Brilho) + fres * 0.08;
-                // escurece a borda (oclusão de contato visual)
-                final *= lerp(1, 0.55, smoothstep(0.75, 1, sqrt(r2)) * (1 - dif));
+                float esp = pow(saturate(dot(n, H)), 90) * 0.55 * _Brilho;
+                float3 final = cor * (0.35 + 0.7 * dif) + esp;
+                final *= lerp(1, 0.78, smoothstep(0.8, 1, r));
+                final = lerp(final, final * 0.15, _Escurecer);
                 return float4(final, alfa);
             }
             ENDHLSL
