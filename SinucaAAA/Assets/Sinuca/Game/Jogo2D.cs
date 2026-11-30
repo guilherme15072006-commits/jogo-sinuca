@@ -106,11 +106,13 @@ namespace Sinuca.Game
             if (!Camera) return;
             // mesa grande na tela: enquadra o pano e as tabelas (a moldura de madeira fica quase toda fora),
             // com uma faixa em cima para o placar
-            float comp = 2.54f + 2 * 0.06f, larg = 1.27f + 2 * 0.06f, placar = 0.12f;
+            // (mais perto: o pano ocupa a tela; as tabelas de cima e de baixo ficam rentes à borda e o placar passa
+            // por cima da tabela de cima)
+            float comp = 2.54f + 2 * 0.02f, larg = 1.27f + 2 * 0.02f;
             float aspecto = (float)Screen.width / Mathf.Max(1, Screen.height);
             Camera.orthographic = true;
-            Camera.orthographicSize = Mathf.Max((larg + placar) / 2, comp / 2 / aspecto);
-            Camera.transform.position = new Vector3(0, placar / 2, -10);
+            Camera.orthographicSize = Mathf.Max(larg / 2, comp / 2 / aspecto);
+            Camera.transform.position = new Vector3(0, 0, -10);
         }
 
         void PrepararModo(IModo modo, int quemSai)
@@ -462,8 +464,7 @@ namespace Sinuca.Game
                 Fantasma.gameObject.SetActive(true);
                 Fantasma.position = TelaDe(pv.PontoDeContato, -0.09f);
                 Fantasma.localScale = Vector3.one * 2 * R;
-                Linha(GuiaBranca, pv.Branca, k0, pv.Branca.Count - 1);
-                Linha(GuiaVisada, pv.Atingida, 0, pv.Atingida.Count - 1);
+                // só a linha da branca até a bola que ela vai acertar (sem os caminhos depois do choque)
                 bool certa = _modo.Alvos(_sim).Contains(pv.BolaAtingida) && (!(_modo is ModoSinuca) || pv.BolaAtingida == _visada);
                 GuiaVisada.startColor = GuiaVisada.endColor = certa ? new Color(1, 1, 1, .9f) : new Color(1f, .35f, .3f, .95f);
                 Guia.startColor = Guia.endColor = certa ? new Color(1, 1, 1, .85f) : new Color(1f, .45f, .4f, .85f);
@@ -548,11 +549,11 @@ namespace Sinuca.Game
             // ---------------------------------------------------------------- HUD
             _hud = new GameObject("HUD", typeof(RectTransform));
             Vidro.Esticar(Vidro.Rt(_hud, raiz, c, c, Vector2.zero, Vector2.zero));
-            _placar = _ui.Painel(_hud.transform, "Placar", new Vector2(.5f, 1), new Vector2(.5f, 1), new Vector2(0, -10), new Vector2(1060, 92), 46);
+            _placar = _ui.Painel(_hud.transform, "Placar", new Vector2(.5f, 1), new Vector2(.5f, 1), new Vector2(0, -4), new Vector2(1000, 74), 37);
             (Image lado, Text nome, Text info) Lado(int j)
             {
                 var anc = new Vector2(j == 0 ? 0 : 1, .5f);
-                var l = _ui.Painel(_placar.transform, "Lado" + j, anc, anc, new Vector2(j == 0 ? 8 : -8, 0), new Vector2(440, 76), 38, 0, .05f);
+                var l = _ui.Painel(_placar.transform, "Lado" + j, anc, anc, new Vector2(j == 0 ? 6 : -6, 0), new Vector2(420, 62), 31, 0, .05f);
                 var al = j == 0 ? TextAnchor.MiddleLeft : TextAnchor.MiddleRight;
                 var nome = _ui.Texto(l.transform, "Nome", "", 28, Vidro.Claro, al, anc, anc, new Vector2(j == 0 ? 26 : -26, 14), new Vector2(240, 40), true);
                 var info = _ui.Texto(l.transform, "Info", "", 20, Vidro.Ouro200, al, anc, anc, new Vector2(j == 0 ? 26 : -26, -18), new Vector2(240, 30), true);
@@ -579,7 +580,7 @@ namespace Sinuca.Game
             _txtForca = _ui.Texto(_hud.transform, "RotuloForca", "FORÇA", 18, Vidro.Ouro200, TextAnchor.MiddleCenter, new Vector2(0, .5f), new Vector2(.5f, .5f), new Vector2(66, 270), new Vector2(160, 30), true);
             _ui.Texto(_hud.transform, "DicaForca", "puxe", 17, Vidro.TextoFraco, TextAnchor.MiddleCenter, new Vector2(0, .5f), new Vector2(.5f, .5f), new Vector2(66, -350), new Vector2(160, 30));
 
-            _ajuste = _ui.Painel(_hud.transform, "Ajuste", new Vector2(1, .5f), new Vector2(.5f, .5f), new Vector2(-66, 40), new Vector2(74, 420), 37, 0, .06f);
+            _ajuste = _ui.Painel(_hud.transform, "Ajuste", new Vector2(1, .5f), new Vector2(.5f, .5f), new Vector2(-62, 120), new Vector2(70, 300), 35, 0, .06f);
             for (int i = 0; i < _tracos.Length; i++)
             {
                 var g = new GameObject("Traco", typeof(RectTransform), typeof(Image));
@@ -587,9 +588,9 @@ namespace Sinuca.Game
                 _tracos[i] = g.GetComponent<Image>(); _tracos[i].raycastTarget = false;
             }
 
-            var orbe = _ui.Painel(_hud.transform, "Efeito", new Vector2(1, 0), new Vector2(.5f, .5f), new Vector2(-96, 104), new Vector2(150, 150), 75, 0, .06f, true);
+            var orbe = _ui.Painel(_hud.transform, "Efeito", new Vector2(1, .5f), new Vector2(.5f, .5f), new Vector2(-72, -150), new Vector2(130, 130), 65, 0, .06f, true);
             orbe.gameObject.AddComponent<Button>().onClick.AddListener(() => _painelEfeito.SetActive(true));
-            _ui.Disco(orbe.transform, "Branca", c, Vector2.zero, 112, new Color(.93f, .91f, .84f));
+            _ui.Disco(orbe.transform, "Branca", c, Vector2.zero, 98, new Color(.93f, .91f, .84f));
             _pontoEfeito = _ui.Disco(orbe.transform, "Ponto", c, Vector2.zero, 20, new Color(.85f, .12f, .12f));
 
             _faixa = _ui.Painel(_hud.transform, "Faixa", new Vector2(.5f, 0), new Vector2(.5f, 0), new Vector2(0, 84), new Vector2(560, 50), 25, .6f);
@@ -794,7 +795,7 @@ namespace Sinuca.Game
                 float meio = 1 - Mathf.Abs(y) / (ra.height / 2);
                 _tracos[i].color = new Color(Vidro.Ouro200.r, Vidro.Ouro200.g, Vidro.Ouro200.b, .15f + .6f * meio);
             }
-            _pontoEfeito.rectTransform.anchoredPosition = _efeito / EfeitoMaximo * 46;
+            _pontoEfeito.rectTransform.anchoredPosition = _efeito / EfeitoMaximo * 40;
             _pontoEfeitoGrande.rectTransform.anchoredPosition = _efeito / EfeitoMaximo * 170;
             _encerrar.gameObject.SetActive(_modo.PodeEncerrar && !VezDaIA && !_rolando);
         }
