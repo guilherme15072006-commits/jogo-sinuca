@@ -8,3 +8,5 @@ SinucaAAA/*.slnx
 *.log
 *.xml
 SinucaAAA/Data/
+ferramentas/nucleo/bin/
+ferramentas/nucleo/obj/

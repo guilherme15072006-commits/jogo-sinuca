@@ -100,6 +100,8 @@ namespace Sinuca.EditorTools
             jogo.Numeros = numeros;
             jogo.ShaderVidro = Shader.Find("Sinuca/UIVidro");
             jogo.ShaderLiquido = Shader.Find("Sinuca/UILiquido");
+            jogo.ShaderBola = Shader.Find("Sinuca/UIBola");     // placar e trilho das encaçapadas
+            jogo.ShaderAnel = Shader.Find("Sinuca/UIAnel");     // relógio da vez
             jogo.MesaDesfocada = Desfocar("mesa.png", "mesa_desfocada.png", 512, 288, 6, 3);
             jogo.FonteNormal = AssetDatabase.LoadAssetAtPath<Font>("Assets/Sinuca/Fontes/Manrope-Medium.ttf");
             jogo.FonteForte = AssetDatabase.LoadAssetAtPath<Font>("Assets/Sinuca/Fontes/Manrope-Bold.ttf");

@@ -2,26 +2,33 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Sinuca.Core;
+using Sinuca.Core.Rede;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.EnhancedTouch;
-using UnityEngine.UI;
 using Toque = UnityEngine.InputSystem.EnhancedTouch.Touch;
 
 namespace Sinuca.Game
 {
     /// <summary>
-    /// Jogo 2D vista de cima para celular deitado (e PC): bola 8 (regras WPA) e sinuca brasileira (CBBS).
-    /// Telas: início (contra o computador, 2 jogadores, treino, sinuca, regras), partida e resultado.
-    /// A mesa é desenhada a partir das medidas da física; física, regras e adversário vêm do núcleo (Sinuca.Core).
+    /// Jogo 2D vista de cima para celular deitado (e PC): bola 8 (regras WPA) e sinuca brasileira (CBBS),
+    /// <b>só PvP online</b> (matchmaking por rating) e um treino livre sozinho.
     ///
+    /// Arquivos desta classe:
+    ///  • Jogo2D.cs — mesa, entrada, fluxo da tacada (minha, do adversário ou reconstruída), desenho;
+    ///  • Jogo2D.Interface.cs — telas (início, fila, VS, resultado, ranking, regras) e controles do HUD;
+    ///  • Jogo2D.Placar.cs — placar do topo com as bolinhas 3D, o trilho das encaçapadas e o relógio da vez;
+    ///  • Jogo2D.Online.cs — ligação com o <see cref="ClienteOnline"/> (fila, ações do adversário, mira ao vivo, W.O.).
+    ///
+    /// A mesa é desenhada a partir das medidas da física; física e regras vêm do núcleo (Sinuca.Core), numa
+    /// <see cref="PartidaReplicada"/> que é igual nos dois aparelhos.
     /// Plano do núcleo (X largura, Y comprimento) → tela: x = Y (comprimento na horizontal), y = −X.
     /// </summary>
-    public sealed class Jogo2D : MonoBehaviour
+    public sealed partial class Jogo2D : MonoBehaviour
     {
         enum Tela { Inicio, Jogo, Resultado }
-        enum Tipo { ContraPC, DoisJogadores, Treino, Sinuca }
+        enum Tipo { Online, Treino }
 
         [Header("Cena")]
         public Camera Camera;
@@ -37,6 +44,8 @@ namespace Sinuca.Game
 
         [Header("Interface")]
         public Shader ShaderVidro, ShaderLiquido;
+        [Tooltip("Sinuca/UIBola (se vazio, é achado em Resources)")] public Shader ShaderBola;
+        [Tooltip("Sinuca/UIAnel (se vazio, é achado em Resources)")] public Shader ShaderAnel;
         public Texture2D MesaDesfocada;
         public Font FonteNormal, FonteForte, FonteSerif;
 
@@ -44,23 +53,21 @@ namespace Sinuca.Game
         const double LinhaBranca = 0.3, LinhaAtingida = 0.55;
         const float EfeitoMaximo = 0.5f;
 
-        IModo _modo;
-        Simulador _sim;
-        Adversario _ia;
-        Tipo _tipo;
-        int _dificuldade = 1;
-        string[] _nomes = { "Você", "Computador" };
+        PartidaReplicada _partida;
+        IModalidade _modo => _partida?.Modo;
+        Simulador _sim => _partida?.Sim;
+        Tipo _tipo = Tipo.Online;
+        string[] _nomes = { "Você", "Adversário" };
         Tela _tela = Tela.Inicio;
-        bool _rolando, _pensandoIA;
+        bool _rolando;
         int _visada = -1, _cacapaCantada = -1;
         double _angulo;
         float _forca;
         Vector2 _efeito;
-        IEnumerator<int> _pensamento;
-        Jogada? _jogadaIA;
         float _tacadaAnimada;
         Tacada _tacadaPendente;
-        bool _temPendente;
+        DadosTacada _dadosEmCurso;
+        bool _temPendente, _tacadaRemota;
         readonly float[] _cair = new float[16];
         readonly Matrix4x4[] _rot = new Matrix4x4[16];
         Material[] _matBola;
@@ -77,9 +84,6 @@ namespace Sinuca.Game
         bool _moveuMira;
         double _anguloInicioFino, _anguloDedoAnterior;
 
-        bool ContraComputador => _tipo == Tipo.ContraPC || _tipo == Tipo.Sinuca;
-        bool VezDaIA => ContraComputador && _modo != null && _modo.Vez == 1;
-
         // ------------------------------------------------------------------ conversões
         public static Vector3 TelaDe(V2 p, float z = 0) => new Vector3((float)p.Y, -(float)p.X, z);
         public static V2 ParaPlano(Vector3 t) => new V2(-t.y, t.x);
@@ -95,19 +99,21 @@ namespace Sinuca.Game
             _matBola = Bolas.Select(b => b ? b.GetComponent<Renderer>().material : null).ToArray();
             foreach (var m in _matBola) if (m) m.SetTexture("_Numeros", Numeros);
             for (int i = 0; i < 16; i++) _rot[i] = Matrix4x4.Rotate(Quaternion.Euler(70 + i * 23, i * 47, 0));
+            if (!ShaderBola) ShaderBola = Shader.Find("Sinuca/UIBola");
+            if (!ShaderAnel) ShaderAnel = Shader.Find("Sinuca/UIAnel");
             MontarInterface();
-            PrepararModo(new ModoBola8(), 0);   // atrás do início: o triângulo arrumado
+            MontarPlacar();
+            PrepararPartida(new PartidaReplicada("bola8", 0, Environment.TickCount));   // atrás do início: o triângulo arrumado
             Enquadrar();
+            IniciarOnline();
             MostrarInicio();
         }
 
         void Enquadrar()
         {
             if (!Camera) return;
-            // mesa grande na tela: enquadra o pano e as tabelas (a moldura de madeira fica quase toda fora),
-            // com uma faixa em cima para o placar
-            // (mais perto: o pano ocupa a tela; as tabelas de cima e de baixo ficam rentes à borda e o placar passa
-            // por cima da tabela de cima)
+            // mesa grande na tela: o pano ocupa a tela; as tabelas de cima e de baixo ficam rentes à borda e o placar
+            // passa por cima da tabela de cima
             float comp = 2.54f + 2 * 0.02f, larg = 1.27f + 2 * 0.02f;
             float aspecto = (float)Screen.width / Mathf.Max(1, Screen.height);
             Camera.orthographic = true;
@@ -115,12 +121,12 @@ namespace Sinuca.Game
             Camera.transform.position = new Vector3(0, 0, -10);
         }
 
-        void PrepararModo(IModo modo, int quemSai)
+        /// <summary>Troca a partida mostrada (nova, treino ou reconstruída do servidor) e prepara a mesa.</summary>
+        void PrepararPartida(PartidaReplicada p)
         {
-            _modo = modo;
-            _sim = new Simulador(modo.Mesa, null, modo.NumBolas);
-            modo.Iniciar(_sim, quemSai, Environment.TickCount);
-            SpriteMesa.sprite = modo is ModoSinuca ? MesaSinuca : MesaPool;
+            _partida = p;
+            var modo = p.Modo;
+            SpriteMesa.sprite = modo is ModalidadeSinuca ? MesaSinuca : MesaPool;
             SpriteMesa.material.mainTexture = SpriteMesa.sprite.texture;   // material próprio (o batcher ignora a textura do sprite)
             for (int i = 0; i < 16; i++)
             {
@@ -128,52 +134,49 @@ namespace Sinuca.Game
                 Bolas[i].gameObject.SetActive(usa);
                 Sombras[i].gameObject.SetActive(usa);
                 if (!usa) continue;
-                _matBola[i].SetColor("_Cor", modo.CorBola(i));
+                _matBola[i].SetColor("_Cor", Visual.CorBola(modo, i));
                 _matBola[i].SetFloat("_Listrada", modo.Listrada(i) ? 1 : 0);
-                _matBola[i].SetFloat("_Numero", i == 0 ? 0 : i);
+                _matBola[i].SetFloat("_Numero", i == 0 ? 0 : Visual.Numero(modo, i));
                 _matBola[i].SetFloat("_Escurecer", 0);
                 _cair[i] = 0;
             }
             for (int k = 0; k < MarcasCacapa.Length; k++)
                 if (MarcasCacapa[k] && k < modo.Mesa.Cacapas.Count) MarcasCacapa[k].transform.position = TelaDe(modo.Mesa.Cacapas[k].Furo, -0.12f);
+            _rolando = false; _temPendente = false; _dadosEmCurso = null;
             _versaoMesa++;
+            ReiniciarPlacar();
         }
 
-        static readonly string[] NomesNivel = { "Iniciante", "Amador", "Bom de taco", "Craque" };
-
-        void NovaPartida(Tipo tipo)
+        void NovoTreino(string codigo)
         {
-            _tipo = tipo;
-            _nomes = tipo switch
-            {
-                Tipo.ContraPC => new[] { "Você", NomesNivel[_dificuldade] },
-                Tipo.Sinuca => new[] { "Você", NomesNivel[_dificuldade] },
-                Tipo.DoisJogadores => new[] { "Jogador 1", "Jogador 2" },
-                _ => new[] { "Treino", "Treino" },
-            };
-            int quemSai = tipo == Tipo.Treino ? 0 : (UnityEngine.Random.value < 0.5f ? 0 : 1);
-            PrepararModo(tipo == Tipo.Sinuca ? new ModoSinuca() : new ModoBola8(), quemSai);
-            _ia = new Adversario(NivelIA.Todos[_dificuldade], Environment.TickCount);
+            _tipo = Tipo.Treino;
+            _infoFim = null;
+            _nomes = new[] { "Treino", "Treino" };
+            PrepararPartida(new PartidaReplicada(codigo, 0, Environment.TickCount));
+            EntrarNaMesa();
+            Avisar("Treino livre: jogue sozinho, sem rating.");
+            ComecarVez();
+        }
+
+        void EntrarNaMesa()
+        {
             _tela = Tela.Jogo;
+            _resultadoMostrado = false;
             Esconder();
             _hud.SetActive(true);
-            Avisar(tipo == Tipo.Treino ? "Treino livre: jogue sozinho." : $"Sorteio: {_nomes[quemSai]} sai.");
-            ComecarVez();
         }
 
         void ComecarVez()
         {
-            if (_modo.Encerrada) { MostrarResultado(); return; }
+            if (_modo.Encerrada) { FimDaPartida(); return; }
             _visada = _modo.VisadaPadrao(_sim);
             _cacapaCantada = -1;
             _forca = 0; _efeito = Vector2.zero;
+            _tempoEnviado = false;
+            _miraRecebida = false;
+            _ultimoSegundo = -1;
             MirarNoAlvo();
-            if (VezDaIA)
-            {
-                _pensandoIA = true;
-                _pensamento = _ia.Pensar(_modo.RegrasIA(), _sim.Clonar(), j => _jogadaIA = j).GetEnumerator();
-                _jogadaIA = null;
-            }
+            if (MinhaVezOnline) _sons.Vibrar(25);   // no celular: "sua vez"
         }
 
         void MirarNoAlvo()
@@ -182,20 +185,31 @@ namespace Sinuca.Game
             if (alvo > 0 && _sim.Bolas[alvo].NaMesa) _angulo = (_sim.Bolas[alvo].Pos - _sim.Bolas[0].Pos).Ang;
         }
 
+        /// <summary>Quem está na frente do aparelho pode mexer agora (mirar, força, efeito, bater).</summary>
+        bool PossoJogar =>
+            _tela == Tela.Jogo && _partida != null && !_rolando && !_modo.Encerrada && !_folhaDecisao.activeSelf && !_regras.activeSelf
+            && !IntroAtiva && (_tipo == Tipo.Treino || MinhaVezOnline);
+
         int _ultimaLargura, _ultimaAltura;
 
         void Update()
         {
             if (Screen.width != _ultimaLargura || Screen.height != _ultimaAltura) { Enquadrar(); _ultimaLargura = Screen.width; _ultimaAltura = Screen.height; }
             float dt = Time.deltaTime;
+            AtualizarOnline(dt);
             if (_tela == Tela.Jogo)
             {
                 if (_rolando)
                 {
                     if (_temPendente)
                     {
-                        _tacadaAnimada += dt * 9f;
-                        if (_tacadaAnimada >= 1) { _temPendente = false; _sim.Bater(_tacadaPendente); _sons.NovaTacada(_forca); }
+                        _tacadaAnimada += dt * (_tacadaRemota ? 7f : 9f);
+                        if (_tacadaAnimada >= 1)
+                        {
+                            _temPendente = false;
+                            _sim.Bater(_tacadaPendente);
+                            _sons.NovaTacada(_forca);
+                        }
                     }
                     else
                     {
@@ -204,16 +218,15 @@ namespace Sinuca.Game
                         if (!seguindo) Terminou();
                     }
                 }
-                else if (_pensandoIA)
+                else
                 {
-                    var relogio = System.Diagnostics.Stopwatch.StartNew();
-                    while (relogio.ElapsedMilliseconds < 12 && _pensamento.MoveNext()) { }
-                    if (_jogadaIA.HasValue) { _pensandoIA = false; ExecutarIA(_jogadaIA.Value); }
+                    if (_tipo == Tipo.Online) ProcessarAcaoRemota();
+                    if (PossoJogar) Entrada();
                 }
-                else if (!_folhaDecisao.activeSelf && !_regras.activeSelf) Entrada();
             }
             Desenhar(dt);
             AtualizarInterface(dt);
+            AtualizarPlacar(dt);
         }
 
         // ------------------------------------------------------------------ entrada
@@ -321,6 +334,8 @@ namespace Sinuca.Game
                 double g = (kb.leftShiftKey.isPressed ? .05 : .5) * Time.deltaTime;
                 if (kb.aKey.isPressed) _angulo += g;
                 if (kb.dKey.isPressed) _angulo -= g;
+                for (int n = 1; n <= 7 && _modo is ModalidadeSinuca; n++)
+                    if (kb[(Key)((int)Key.Digit1 + n - 1)].wasPressedThisFrame && _modo.PodeVisar(n) && _sim.Bolas[n].NaMesa) Visar(n);
             }
         }
 
@@ -335,11 +350,7 @@ namespace Sinuca.Game
             for (int v = 1; v < _modo.NumBolas; v++)
                 if (_sim.Bolas[v].NaMesa && (_sim.Bolas[v].Pos - alvo).Len < _modo.Mesa.RaioBola * 1.7)
                 {
-                    if (_modo.PodeVisar(v) && _modo is ModoSinuca ms)
-                    {
-                        _visada = v;
-                        Avisar($"Visada: {Core.Bolas.Nome[v]}" + (ms.Partida.ComCastigo(v) ? " (com castigo)" : " (livre)"));
-                    }
+                    if (_modo.PodeVisar(v) && _modo is ModalidadeSinuca) Visar(v);
                     _angulo = (_sim.Bolas[v].Pos - _sim.Bolas[0].Pos).Ang;
                     return;
                 }
@@ -347,27 +358,63 @@ namespace Sinuca.Game
             if (d.Len > _modo.Mesa.RaioBola * 1.2) _angulo = d.Ang;
         }
 
-        static double VelocidadeDaForca(float f) => 0.3 + Math.Pow(f, 1.5) * (VelMax - 0.3);
-
-        void ExecutarIA(Jogada j)
+        void Visar(int v)
         {
-            if (_modo.BrancaNaMao) _modo.PosicionarBranca(_sim, j.PosBranca);
-            _modo.Aceitar();
-            if (_modo is ModoSinuca) _visada = j.Visada;
-            _cacapaCantada = j.Cacapa;
-            _angulo = j.Tacada.Angulo;
-            _efeito = new Vector2((float)j.Tacada.EfeitoX, (float)j.Tacada.EfeitoY);
-            _forca = Mathf.Clamp01((float)Math.Pow(Math.Max(0, (j.Tacada.Velocidade - 0.3) / (VelMax - 0.3)), 1 / 1.5));
-            Bater(j.Tacada);
+            _visada = v;
+            var ms = (ModalidadeSinuca)_modo;
+            Avisar($"Visada: {Core.Bolas.Nome[v]}" + (ms.Partida.ComCastigo(v) ? " (com castigo)" : " (livre)"));
+            _angulo = (_sim.Bolas[v].Pos - _sim.Bolas[0].Pos).Ang;
         }
 
+        static double VelocidadeDaForca(float f) => 0.3 + Math.Pow(f, 1.5) * (VelMax - 0.3);
+        static float ForcaDaVelocidade(double v) => Mathf.Clamp01((float)Math.Pow(Math.Max(0, (v - 0.3) / (VelMax - 0.3)), 1 / 1.5));
+
+        // ------------------------------------------------------------------ tacada
+        /// <summary>Eu bati (dedo solto na barra de força).</summary>
         void Bater(Tacada t)
         {
             // sem caçapa cantada para a 8: canta a caçapa para onde a previsão manda a bola
             if (_modo.PrecisaCantarCacapa(_sim) && _cacapaCantada < 0) _cacapaCantada = CacapaProvavel();
-            _modo.Aceitar();
-            _tacadaPendente = t; _temPendente = true; _tacadaAnimada = 0;
+            V2? branca = _modo.BrancaNaMao ? _sim.Bolas[0].Pos : (V2?)null;
+            DadosTacada d;
+            if (_tipo == Tipo.Online)
+            {
+                // resolve num clone e manda na hora: o adversário começa a ver a tacada sem esperar ela parar aqui
+                var j = _partida.PrepararTacada(branca, _visada, _cacapaCantada, t);
+                _online.Enviar(j.Tipo, j.Dados.ParaDict(), j.ProximaVez, j.Vencedor);
+                d = j.Dados;
+                _temposSeguidos = 0;
+            }
+            else d = new DadosTacada { Branca = branca, Visada = _visada, Cacapa = _cacapaCantada, Golpe = t };
+            ComecarTacada(d, remota: false);
+        }
+
+        /// <summary>Relógio estourou na minha vez: tacada nula (a branca fica parada, falta para o adversário).</summary>
+        void TempoEsgotado()
+        {
+            if (_tempoEnviado || _rolando || _tipo != Tipo.Online) return;
+            _tempoEnviado = true;
+            if (_folhaDecisao.activeSelf) { _folhaDecisao.SetActive(false); _modo.Aceitar(); }
+            _painelEfeito.SetActive(false);
+            _dedoForca = _dedoMira = _dedoFino = _dedoBranca = _dedoEfeito = -1;
+            var j = _partida.PrepararTempoEsgotado(_visada);
+            _online.Enviar(j.Tipo, j.Dados.ParaDict(), j.ProximaVez, j.Vencedor);
+            _temposSeguidos++;
+            Avisar(_temposSeguidos >= 2 ? "Tempo esgotado! Mais um e você perde por W.O." : "Tempo esgotado: falta.", true);
+            _forca = 0;
+            ComecarTacada(j.Dados, remota: false);
+        }
+
+        void ComecarTacada(DadosTacada d, bool remota)
+        {
+            _dadosEmCurso = d;
+            _tacadaRemota = remota;
+            _tacadaPendente = _partida.IniciarTacada(d);
+            _temPendente = true; _tacadaAnimada = 0;
             _rolando = true;
+            _painelEfeito.SetActive(false);
+            _versaoMesa++;
+            MarcarInicioDaTacada();
         }
 
         int CacapaProvavel()
@@ -379,14 +426,20 @@ namespace Sinuca.Game
         void Terminou()
         {
             _rolando = false;
-            var r = _modo.Julgar(_sim.Relatorio, _sim, _visada, _cacapaCantada);
+            var r = _partida.TerminarTacada(_dadosEmCurso);
+            _dadosEmCurso = null;
             _versaoMesa++;
             Avisar(r.Texto, r.Falta);
             for (int i = 0; i < _modo.NumBolas; i++) if (_sim.Bolas[i].NaMesa) { _cair[i] = 0; _matBola[i].SetFloat("_Escurecer", 0); }
             _forca = 0;
-            if (_modo.Encerrada) { MostrarResultado(); return; }
-            if ((r.PodeRecusar || r.PodeArrumarDeNovo) && !VezDaIA && _tipo != Tipo.Treino) { MostrarDecisao(r); return; }
-            if (r.PodeRecusar || r.PodeArrumarDeNovo) _modo.Aceitar();
+            RegistrarResultado(r);
+            if (_modo.Encerrada) { FimDaPartida(); return; }
+            if (r.PodeRecusar || r.PodeArrumarDeNovo)
+            {
+                if (_tipo == Tipo.Treino) _modo.Aceitar();
+                else if (MinhaVezOnline) { ComecarVez(); MostrarDecisao(r); return; }
+                else _folhaDecisaoRemota = true;
+            }
             ComecarVez();
         }
 
@@ -398,7 +451,7 @@ namespace Sinuca.Game
             for (int i = 0; i < _modo.NumBolas; i++)
             {
                 var b = _sim.Bolas[i];
-                bool caindo = !b.NaMesa && b.Cacapa >= 0 && b.Estado == EstadoMovimento.Cacapada && _cair[i] < 1;
+                bool caindo = !b.NaMesa && b.Cacapa >= 0 && b.Estado == EstadoMovimento.Cacapada && _cair[i] < 1 && _rolando;
                 bool ve = b.NaMesa || caindo;
                 Bolas[i].gameObject.SetActive(ve);
                 Sombras[i].gameObject.SetActive(b.NaMesa);
@@ -424,10 +477,14 @@ namespace Sinuca.Game
 
             var branca = TelaDe(_sim.Bolas[0].Pos);
             var dir = DirTela(_angulo);
-            bool emJogo = _tela == Tela.Jogo && !_folhaDecisao.activeSelf;
-            bool mirando = emJogo && (!_rolando || _temPendente) && _sim.Bolas[0].NaMesa;
+            bool emJogo = _tela == Tela.Jogo && !_folhaDecisao.activeSelf && !_modo.Encerrada && !IntroAtiva;
+            bool remoto = _tipo == Tipo.Online && !MinhaVezOnline;
+            // na vez do adversário o taco dele aparece quando a mira chega (ou na hora da tacada)
+            bool tacoRemotoVisivel = !remoto || _temPendente || (_online?.MiraAdv != null && _miraRecebida);
+            bool mirando = emJogo && (!_rolando || _temPendente) && _sim.Bolas[0].NaMesa && tacoRemotoVisivel;
 
             Taco.gameObject.SetActive(mirando);
+            Taco.color = new Color(1, 1, 1, remoto ? 0.8f : 1);
             float recuo = R + 0.012f + _forca * 0.22f;
             if (_temPendente) recuo = Mathf.Lerp(recuo, R * 0.9f, _tacadaAnimada * _tacadaAnimada);
             var lado = new Vector3(-dir.y, dir.x, 0);
@@ -435,17 +492,17 @@ namespace Sinuca.Game
             Taco.transform.rotation = Quaternion.FromToRotation(Vector3.right, dir);
 
             // marcas das caçapas quando é preciso cantar a da 8
-            bool cantar = mirando && !_pensandoIA && _modo.PrecisaCantarCacapa(_sim);
+            bool cantar = mirando && !remoto && _modo.PrecisaCantarCacapa(_sim);
             for (int k = 0; k < MarcasCacapa.Length; k++)
             {
                 if (!MarcasCacapa[k]) continue;
-                MarcasCacapa[k].gameObject.SetActive(cantar);
                 bool esta = k == _cacapaCantada;
+                MarcasCacapa[k].gameObject.SetActive(cantar || (esta && mirando && _modo.PrecisaCantarCacapa(_sim)));
                 MarcasCacapa[k].color = esta ? Vidro.Ouro400 : new Color(1, 1, 1, .35f + .25f * Mathf.Sin(Time.time * 4));
                 MarcasCacapa[k].transform.localScale = Vector3.one * (esta ? 0.16f : 0.13f);
             }
 
-            bool guia = mirando && !_pensandoIA && !_temPendente;
+            bool guia = mirando && !_temPendente;
             Guia.enabled = GuiaVisada.enabled = GuiaBranca.enabled = false;
             Fantasma.gameObject.SetActive(false);
             if (!guia) return;
@@ -457,6 +514,7 @@ namespace Sinuca.Game
                 _prevAngulo = _angulo; _prevForca = forcaPrev; _prevEfeito = _efeito; _prevVersao = _versaoMesa;
             }
             var pv = _previsao;
+            float alfa = remoto ? 0.45f : 1f;
             int k0 = pv.BolaAtingida >= 0 ? IndiceDoContato(pv) : pv.Branca.Count - 1;
             Linha(Guia, pv.Branca, 0, k0);
             if (pv.BolaAtingida >= 0)
@@ -465,11 +523,11 @@ namespace Sinuca.Game
                 Fantasma.position = TelaDe(pv.PontoDeContato, -0.09f);
                 Fantasma.localScale = Vector3.one * 2 * R;
                 // só a linha da branca até a bola que ela vai acertar (sem os caminhos depois do choque)
-                bool certa = _modo.Alvos(_sim).Contains(pv.BolaAtingida) && (!(_modo is ModoSinuca) || pv.BolaAtingida == _visada);
-                GuiaVisada.startColor = GuiaVisada.endColor = certa ? new Color(1, 1, 1, .9f) : new Color(1f, .35f, .3f, .95f);
-                Guia.startColor = Guia.endColor = certa ? new Color(1, 1, 1, .85f) : new Color(1f, .45f, .4f, .85f);
+                bool certa = _modo.Alvos(_sim).Contains(pv.BolaAtingida) && (!(_modo is ModalidadeSinuca) || pv.BolaAtingida == _visada);
+                GuiaVisada.startColor = GuiaVisada.endColor = certa ? new Color(1, 1, 1, .9f * alfa) : new Color(1f, .35f, .3f, .95f * alfa);
+                Guia.startColor = Guia.endColor = certa ? new Color(1, 1, 1, .85f * alfa) : new Color(1f, .45f, .4f, .85f * alfa);
             }
-            else Guia.startColor = Guia.endColor = new Color(1, 1, 1, .6f);
+            else Guia.startColor = Guia.endColor = new Color(1, 1, 1, .6f * alfa);
         }
 
         static int IndiceDoContato(Previsao p)
@@ -495,322 +553,5 @@ namespace Sinuca.Game
             m.m20 = t * k.x * k.z - s * k.y; m.m21 = t * k.y * k.z + s * k.x; m.m22 = t * k.z * k.z + c;
             return m;
         }
-
-        // ================================================================== interface (vidro e ouro líquido, identidade do Áurea)
-        const float LarguraImagemMesa = 3.2f, AlturaImagemMesa = 1.8f;
-        Vidro _ui;
-        GameObject _inicio, _hud, _resultado, _regras, _painelEfeito, _folhaDecisao;
-        readonly Image[] _botoesNivel = new Image[4];
-        readonly Text[] _txtNiveis = new Text[4];
-        Image _placar, _lado0, _lado1, _barraForca, _ajuste, _pontoEfeito, _bolaEfeitoGrande, _pontoEfeitoGrande, _aviso, _faixa, _liquidoFim;
-        Text _nome0, _nome1, _info0, _info1, _txtSituacao, _txtAviso, _txtForca, _txtFaixa;
-        readonly Image[][] _bolinhas = { new Image[7], new Image[7] };
-        readonly Image[] _tracos = new Image[11];
-        Button _encerrar;
-        float _avisoAte, _avisoAlfa, _fimTempo;
-        Text _txtResultado, _txtResultadoSub, _txtDecisao, _txtDecisaoA, _txtDecisaoB;
-        Action _acaoA, _acaoB;
-        Vector2 _luz = new Vector2(.3f, .8f);
-
-        void MontarInterface()
-        {
-            _ui = new Vidro(transform, ShaderVidro, ShaderLiquido, MesaDesfocada, FonteNormal, FonteForte, FonteSerif, TexCirculo);
-            var c = new Vector2(.5f, .5f);
-            var raiz = _ui.Raiz;
-
-            // ---------------------------------------------------------------- INÍCIO
-            _inicio = new GameObject("Inicio", typeof(RectTransform), typeof(Image));
-            Vidro.Esticar(Vidro.Rt(_inicio, raiz, c, c, Vector2.zero, Vector2.zero));
-            _inicio.GetComponent<Image>().color = new Color(.027f, .027f, .04f, .5f);
-            var col = _ui.Painel(_inicio.transform, "Coluna", c, c, new Vector2(0, -10), new Vector2(780, 980), Vidro.RaioLg, .35f, .06f, true).transform;
-            _ui.Texto(col, "Titulo", "Sinuca", 150, Vidro.Ouro200, TextAnchor.MiddleCenter, new Vector2(.5f, 1), new Vector2(.5f, 1), new Vector2(0, -24), new Vector2(760, 170), serif: true);
-            _ui.Texto(col, "Sub", "bola 8 · regras mundiais", 26, Vidro.TextoFraco, TextAnchor.MiddleCenter, new Vector2(.5f, 1), new Vector2(.5f, 1), new Vector2(0, -186), new Vector2(760, 40));
-            _ui.Botao(col, "ContraPC", "Contra o computador", new Vector2(.5f, 1), new Vector2(.5f, 1), new Vector2(0, -250), new Vector2(640, 96), () => NovaPartida(Tipo.ContraPC), true, 34);
-            for (int i = 0; i < 4; i++)
-            {
-                int n = i;
-                var bn = _ui.Botao(col, "Nivel" + i, new[] { "Iniciante", "Amador", "Bom", "Craque" }[i], new Vector2(.5f, 1), new Vector2(.5f, 1),
-                                   new Vector2(-240 + i * 160, -362), new Vector2(150, 58), () => { _dificuldade = n; MarcarNivel(); }, false, 22);
-                _botoesNivel[i] = bn.GetComponent<Image>();
-                _txtNiveis[i] = bn.GetComponentInChildren<Text>();
-            }
-            MarcarNivel();
-            _ui.Botao(col, "Dois", "2 jogadores", new Vector2(.5f, 1), new Vector2(.5f, 1), new Vector2(-163, -452), new Vector2(314, 88), () => NovaPartida(Tipo.DoisJogadores), false, 30);
-            _ui.Botao(col, "Treino", "Treino", new Vector2(.5f, 1), new Vector2(.5f, 1), new Vector2(163, -452), new Vector2(314, 88), () => NovaPartida(Tipo.Treino), false, 30);
-            _ui.Botao(col, "Sinuca", "Sinuca brasileira", new Vector2(.5f, 1), new Vector2(.5f, 1), new Vector2(0, -556), new Vector2(640, 88), () => NovaPartida(Tipo.Sinuca), false, 30);
-            _ui.Botao(col, "Regras", "Regras", new Vector2(.5f, 1), new Vector2(.5f, 1), new Vector2(-163, -660), new Vector2(314, 84), () => _regras.SetActive(true), false, 28);
-            Text txtSom = null;
-            var som = _ui.Botao(col, "Som", "Som: ligado", new Vector2(.5f, 1), new Vector2(.5f, 1), new Vector2(163, -660), new Vector2(314, 84),
-                                () => { _sons.Ligado = !_sons.Ligado; txtSom.text = _sons.Ligado ? "Som: ligado" : "Som: desligado"; }, false, 28);
-            txtSom = som.GetComponentInChildren<Text>();
-            _ui.Texto(col, "Dicas", "Arraste na mesa para mirar · puxe o tubo de ouro para baixo e solte para bater", 20, Vidro.TextoFraco,
-                      TextAnchor.MiddleCenter, new Vector2(.5f, 0), new Vector2(.5f, 0), new Vector2(0, 40), new Vector2(700, 80));
-
-            // ---------------------------------------------------------------- HUD
-            _hud = new GameObject("HUD", typeof(RectTransform));
-            Vidro.Esticar(Vidro.Rt(_hud, raiz, c, c, Vector2.zero, Vector2.zero));
-            _placar = _ui.Painel(_hud.transform, "Placar", new Vector2(.5f, 1), new Vector2(.5f, 1), new Vector2(0, -4), new Vector2(1000, 74), 37);
-            (Image lado, Text nome, Text info) Lado(int j)
-            {
-                var anc = new Vector2(j == 0 ? 0 : 1, .5f);
-                var l = _ui.Painel(_placar.transform, "Lado" + j, anc, anc, new Vector2(j == 0 ? 6 : -6, 0), new Vector2(420, 62), 31, 0, .05f);
-                var al = j == 0 ? TextAnchor.MiddleLeft : TextAnchor.MiddleRight;
-                var nome = _ui.Texto(l.transform, "Nome", "", 28, Vidro.Claro, al, anc, anc, new Vector2(j == 0 ? 26 : -26, 14), new Vector2(240, 40), true);
-                var info = _ui.Texto(l.transform, "Info", "", 20, Vidro.Ouro200, al, anc, anc, new Vector2(j == 0 ? 26 : -26, -18), new Vector2(240, 30), true);
-                for (int k = 0; k < 7; k++)
-                {
-                    float x = j == 0 ? 236 + k * 27 : -236 - (6 - k) * 27;
-                    _bolinhas[j][k] = Bolinha(l.transform, anc, new Vector2(x, 0), 23);
-                }
-                return (l, nome, info);
-            }
-            (_lado0, _nome0, _info0) = Lado(0);
-            (_lado1, _nome1, _info1) = Lado(1);
-            _txtSituacao = _ui.Texto(_placar.transform, "Situacao", "", 17, Vidro.Ouro200, TextAnchor.MiddleCenter, c, c, Vector2.zero, new Vector2(160, 84), true);
-
-            var bMenu = _ui.Botao(_hud.transform, "BotaoMenu", "", new Vector2(0, 1), new Vector2(0, 1), new Vector2(22, -14), new Vector2(84, 84), Sair, false, 44);
-            for (int i = -1; i <= 1; i++)
-            {
-                var barra = new GameObject("Barra", typeof(RectTransform), typeof(Image));
-                Vidro.Rt(barra, bMenu.transform, c, c, new Vector2(0, i * 13), new Vector2(34, 4));
-                var bi = barra.GetComponent<Image>(); bi.color = Vidro.Ouro200; bi.raycastTarget = false;
-            }
-
-            _barraForca = _ui.Liquido(_hud.transform, "Forca", new Vector2(0, .5f), new Vector2(.5f, .5f), new Vector2(66, -40), new Vector2(80, 580));
-            _txtForca = _ui.Texto(_hud.transform, "RotuloForca", "FORÇA", 18, Vidro.Ouro200, TextAnchor.MiddleCenter, new Vector2(0, .5f), new Vector2(.5f, .5f), new Vector2(66, 270), new Vector2(160, 30), true);
-            _ui.Texto(_hud.transform, "DicaForca", "puxe", 17, Vidro.TextoFraco, TextAnchor.MiddleCenter, new Vector2(0, .5f), new Vector2(.5f, .5f), new Vector2(66, -350), new Vector2(160, 30));
-
-            _ajuste = _ui.Painel(_hud.transform, "Ajuste", new Vector2(1, .5f), new Vector2(.5f, .5f), new Vector2(-62, 120), new Vector2(70, 300), 35, 0, .06f);
-            for (int i = 0; i < _tracos.Length; i++)
-            {
-                var g = new GameObject("Traco", typeof(RectTransform), typeof(Image));
-                Vidro.Rt(g, _ajuste.transform, c, c, Vector2.zero, new Vector2(40, 3));
-                _tracos[i] = g.GetComponent<Image>(); _tracos[i].raycastTarget = false;
-            }
-
-            var orbe = _ui.Painel(_hud.transform, "Efeito", new Vector2(1, .5f), new Vector2(.5f, .5f), new Vector2(-72, -150), new Vector2(130, 130), 65, 0, .06f, true);
-            orbe.gameObject.AddComponent<Button>().onClick.AddListener(() => _painelEfeito.SetActive(true));
-            _ui.Disco(orbe.transform, "Branca", c, Vector2.zero, 98, new Color(.93f, .91f, .84f));
-            _pontoEfeito = _ui.Disco(orbe.transform, "Ponto", c, Vector2.zero, 20, new Color(.85f, .12f, .12f));
-
-            _faixa = _ui.Painel(_hud.transform, "Faixa", new Vector2(.5f, 0), new Vector2(.5f, 0), new Vector2(0, 84), new Vector2(560, 50), 25, .6f);
-            _txtFaixa = _ui.Texto(_faixa.transform, "Texto", "", 24, Vidro.Ouro100, TextAnchor.MiddleCenter, c, c, Vector2.zero, new Vector2(620, 50), true);
-            _aviso = _ui.Painel(_hud.transform, "Aviso", new Vector2(.5f, 0), new Vector2(.5f, 0), new Vector2(0, 16), new Vector2(1000, 60), 30);
-            _txtAviso = _ui.Texto(_aviso.transform, "Texto", "", 25, Vidro.Claro, TextAnchor.MiddleCenter, c, c, Vector2.zero, new Vector2(970, 54), true);
-            _encerrar = _ui.Botao(_hud.transform, "Encerrar", "Encerrar partida", new Vector2(.5f, 0), new Vector2(.5f, 0), new Vector2(0, 90), new Vector2(360, 70),
-                                  () => { _modo.Encerrar(); MostrarResultado(); }, true, 26);
-
-            _painelEfeito = new GameObject("PainelEfeito", typeof(RectTransform), typeof(Image));
-            Vidro.Esticar(Vidro.Rt(_painelEfeito, raiz, c, c, Vector2.zero, Vector2.zero));
-            _painelEfeito.GetComponent<Image>().color = new Color(.03f, .03f, .04f, .55f);
-            var folhaEf = _ui.Painel(_painelEfeito.transform, "Folha", c, c, Vector2.zero, new Vector2(560, 640), Vidro.RaioLg, 0, .08f, true);
-            _ui.Texto(folhaEf.transform, "Titulo", "Efeito", 44, Vidro.Ouro200, TextAnchor.MiddleCenter, new Vector2(.5f, 1), new Vector2(.5f, 1), new Vector2(0, -20), new Vector2(500, 60), serif: true);
-            _bolaEfeitoGrande = _ui.Disco(folhaEf.transform, "Branca", c, new Vector2(0, 10), 380, new Color(.93f, .91f, .84f));
-            _pontoEfeitoGrande = _ui.Disco(_bolaEfeitoGrande.transform, "Ponto", c, Vector2.zero, 40, new Color(.85f, .12f, .12f));
-            _ui.Botao(folhaEf.transform, "Zerar", "Centro", new Vector2(.5f, 0), new Vector2(1, 0), new Vector2(-8, 18), new Vector2(200, 56), () => _efeito = Vector2.zero, false, 24);
-            _ui.Botao(folhaEf.transform, "Ok", "Pronto", new Vector2(.5f, 0), new Vector2(0, 0), new Vector2(8, 18), new Vector2(200, 56), () => { _painelEfeito.SetActive(false); _dedoEfeito = -1; }, true, 24);
-
-            _folhaDecisao = Folha("Decisao", new Vector2(760, 340), out var fd);
-            _txtDecisao = _ui.Texto(fd, "Texto", "", 28, Vidro.Claro, TextAnchor.MiddleCenter, c, c, new Vector2(0, 50), new Vector2(700, 160), true);
-            var bA = _ui.Botao(fd, "A", "", new Vector2(.5f, 0), new Vector2(1, 0), new Vector2(-10, 28), new Vector2(320, 80), () => _acaoA?.Invoke(), true, 28);
-            var bB = _ui.Botao(fd, "B", "", new Vector2(.5f, 0), new Vector2(0, 0), new Vector2(10, 28), new Vector2(320, 80), () => _acaoB?.Invoke(), false, 28);
-            _txtDecisaoA = bA.GetComponentInChildren<Text>(); _txtDecisaoB = bB.GetComponentInChildren<Text>();
-
-            _resultado = Folha("Resultado", new Vector2(780, 480), out var fr);
-            _liquidoFim = _ui.Liquido(fr, "Ouro", c, c, Vector2.zero, new Vector2(760, 460));
-            _txtResultado = _ui.Texto(fr, "Titulo", "", 80, Vidro.Ouro100, TextAnchor.MiddleCenter, new Vector2(.5f, 1), new Vector2(.5f, 1), new Vector2(0, -36), new Vector2(740, 110), serif: true);
-            _txtResultadoSub = _ui.Texto(fr, "Sub", "", 30, Vidro.Claro, TextAnchor.MiddleCenter, c, c, new Vector2(0, 30), new Vector2(740, 80), true);
-            _ui.Botao(fr, "DeNovo", "Jogar de novo", new Vector2(.5f, 0), new Vector2(1, 0), new Vector2(-10, 34), new Vector2(320, 84), () => NovaPartida(_tipo), true, 30);
-            _ui.Botao(fr, "Inicio", "Início", new Vector2(.5f, 0), new Vector2(0, 0), new Vector2(10, 34), new Vector2(320, 84), MostrarInicio, false, 30);
-
-            _regras = Folha("Regras", new Vector2(1640, 900), out var fg);
-            _ui.Texto(fg, "T1", "Bola 8 (regras mundiais WPA)", 40, Vidro.Ouro200, TextAnchor.UpperLeft, new Vector2(0, 1), new Vector2(0, 1), new Vector2(50, -36), new Vector2(760, 56), serif: true);
-            _ui.Texto(fg, "R1", RegrasBola8, 22, Vidro.Claro, TextAnchor.UpperLeft, new Vector2(0, 1), new Vector2(0, 1), new Vector2(50, -104), new Vector2(740, 680));
-            _ui.Texto(fg, "T2", "Sinuca brasileira (CBBS)", 40, Vidro.Ouro200, TextAnchor.UpperLeft, new Vector2(0, 1), new Vector2(0, 1), new Vector2(850, -36), new Vector2(760, 56), serif: true);
-            _ui.Texto(fg, "R2", RegrasSinuca, 22, Vidro.Claro, TextAnchor.UpperLeft, new Vector2(0, 1), new Vector2(0, 1), new Vector2(850, -104), new Vector2(740, 680));
-            _ui.Botao(fg, "Fechar", "Entendi", new Vector2(.5f, 0), new Vector2(.5f, 0), new Vector2(0, 28), new Vector2(320, 76), () => _regras.SetActive(false), true, 28);
-        }
-
-        /// <summary>Bolinha do placar: lisa = disco de cor; listrada = disco branco com o meio colorido.</summary>
-        Image Bolinha(Transform pai, Vector2 ancora, Vector2 pos, float d)
-        {
-            var b = _ui.Disco(pai, "Bolinha", ancora, pos, d, Color.white);
-            _ui.Disco(b.transform, "Faixa", new Vector2(.5f, .5f), Vector2.zero, d * .62f, Color.white);
-            return b;
-        }
-
-        GameObject Folha(string nome, Vector2 tam, out Transform conteudo)
-        {
-            var c = new Vector2(.5f, .5f);
-            var veu = new GameObject(nome, typeof(RectTransform), typeof(Image));
-            Vidro.Esticar(Vidro.Rt(veu, _ui.Raiz, c, c, Vector2.zero, Vector2.zero));
-            veu.GetComponent<Image>().color = new Color(.027f, .027f, .04f, .45f);
-            conteudo = _ui.Painel(veu.transform, "Folha", c, c, Vector2.zero, tam, Vidro.RaioLg, .25f, .08f, true).transform;
-            veu.SetActive(false);
-            return veu;
-        }
-
-        void MarcarNivel()
-        {
-            for (int i = 0; i < 4; i++)
-            {
-                _ui.Acender(_botoesNivel[i], i == _dificuldade ? 1 : 0);
-                _botoesNivel[i].material.SetFloat("_Ouro", i == _dificuldade ? 1 : 0);
-                _txtNiveis[i].color = i == _dificuldade ? Vidro.Ouro100 : Vidro.TextoFraco;
-            }
-        }
-
-        void Esconder()
-        {
-            _inicio.SetActive(false); _hud.SetActive(false); _resultado.SetActive(false); _regras.SetActive(false);
-            _painelEfeito.SetActive(false); _folhaDecisao.SetActive(false);
-        }
-
-        void MostrarInicio()
-        {
-            Esconder();
-            _tela = Tela.Inicio;
-            _rolando = false; _pensandoIA = false;
-            _inicio.SetActive(true);
-        }
-
-        void MostrarDecisao(ResultadoTacada r)
-        {
-            _folhaDecisao.SetActive(true);
-            if (r.PodeArrumarDeNovo)
-            {
-                _txtDecisao.text = "Saída ilegal do adversário.\nJogar com as bolas como estão ou arrumar o triângulo e sair?";
-                _txtDecisaoA.text = "Jogar assim"; _txtDecisaoB.text = "Arrumar e sair";
-                _acaoA = () => { _modo.Aceitar(); _folhaDecisao.SetActive(false); ComecarVez(); };
-                _acaoB = () => { _modo.ArrumarDeNovo(_sim, Environment.TickCount); _versaoMesa++; _folhaDecisao.SetActive(false); ComecarVez(); };
-            }
-            else
-            {
-                _txtDecisao.text = (r.Falta ? "O adversário fez falta." : "O adversário jogou colorida e errou.") + "\nJogar ou devolver a vez?";
-                _txtDecisaoA.text = "Jogar"; _txtDecisaoB.text = "Passar a vez";
-                _acaoA = () => { _modo.Aceitar(); _folhaDecisao.SetActive(false); ComecarVez(); };
-                _acaoB = () => { _modo.Recusar(); _folhaDecisao.SetActive(false); ComecarVez(); };
-            }
-        }
-
-        void MostrarResultado()
-        {
-            _tela = Tela.Resultado;
-            _rolando = false; _pensandoIA = false;
-            _hud.SetActive(false);
-            _resultado.SetActive(true);
-            _fimTempo = 0;
-            int v = Mathf.Max(0, _modo.Vencedor);
-            _txtResultado.text = ContraComputador ? (v == 0 ? "Vitória!" : "Derrota") : $"{_nomes[v]} venceu!";
-            _txtResultadoSub.text = _modo is ModoSinuca ms ? $"{_nomes[0]}  {ms.Partida.Placar[0]}  ×  {ms.Partida.Placar[1]}  {_nomes[1]}"
-                                                         : ((_modo as ModoBola8).Partida.UltimaDecisao?.Texto ?? "");
-            if (!ContraComputador || v == 0) _sons.Vibrar(80);
-        }
-
-        void Sair()
-        {
-            if (_tela == Tela.Jogo && ContraComputador && !_modo.Encerrada)
-            {
-                _folhaDecisao.SetActive(true);
-                _txtDecisao.text = "Sair da partida?\nEla conta como derrota.";
-                _txtDecisaoA.text = "Continuar"; _txtDecisaoB.text = "Sair";
-                _acaoA = () => _folhaDecisao.SetActive(false);
-                _acaoB = () => { _folhaDecisao.SetActive(false); MostrarInicio(); };
-                return;
-            }
-            MostrarInicio();
-        }
-
-        void Avisar(string s, bool perigo = false)
-        {
-            if (_txtAviso == null) return;
-            _txtAviso.text = s;
-            _txtAviso.color = perigo ? Vidro.Perigo : Vidro.Claro;
-            _avisoAte = Time.time + 3.5f;
-        }
-
-        void AtualizarInterface(float dt)
-        {
-            var m = Mouse.current;
-            if (m != null) _luz = m.position.ReadValue() / new Vector2(Screen.width, Screen.height);
-            _ui.Atualizar(Camera, _luz, LarguraImagemMesa, AlturaImagemMesa);
-            float alvo = Time.time < _avisoAte ? 1 : 0;
-            _avisoAlfa = Mathf.MoveTowards(_avisoAlfa, alvo, dt * 4);
-            _aviso.gameObject.SetActive(_avisoAlfa > 0.01f);
-            _ui.Opacidade(_aviso, _avisoAlfa);
-            var ct = _txtAviso.color; ct.a = _avisoAlfa; _txtAviso.color = ct;
-            if (_tela == Tela.Resultado)
-            {
-                _fimTempo += dt;
-                _liquidoFim.material.SetFloat("_Nivel", Mathf.SmoothStep(0, 0.42f, Mathf.Clamp01(_fimTempo / 1.6f)));
-                _liquidoFim.material.SetFloat("_Agito", 1.2f);
-                return;
-            }
-            if (_tela != Tela.Jogo) return;
-
-            _nome0.text = _nomes[0]; _nome1.text = _nomes[1];
-            _info0.text = _modo.Placar(0, _sim); _info1.text = _modo.Placar(1, _sim);
-            _ui.Acender(_lado0, _modo.Vez == 0 ? 1 : 0); _ui.Acender(_lado1, _modo.Vez == 1 ? 1 : 0);
-            _lado0.material.SetFloat("_Ouro", _modo.Vez == 0 ? .7f : 0); _lado1.material.SetFloat("_Ouro", _modo.Vez == 1 ? .7f : 0);
-            for (int j = 0; j < 2; j++)
-            {
-                var bolas = _modo.BolasDoPlacar(j, _sim).ToList();
-                for (int k = 0; k < 7; k++)
-                {
-                    var im = _bolinhas[j][k];
-                    bool mostra = k < bolas.Count;
-                    im.gameObject.SetActive(mostra);
-                    if (!mostra) continue;
-                    int b = bolas[k];
-                    float a = _sim.Bolas[b].NaMesa ? 1 : .2f;
-                    var cor = _modo.CorBola(b);
-                    bool listrada = _modo.Listrada(b);
-                    im.color = listrada ? new Color(.95f, .94f, .9f, a) : new Color(cor.r, cor.g, cor.b, a);
-                    var faixa = im.transform.GetChild(0).GetComponent<Image>();
-                    faixa.gameObject.SetActive(listrada);
-                    faixa.color = new Color(cor.r, cor.g, cor.b, a);
-                }
-            }
-            _txtSituacao.text = _modo.Situacao(_sim);
-            string faixaTxt = _pensandoIA ? $"{_nomes[1]} pensando…"
-                            : _modo.BrancaNaMao && !_rolando ? "Branca na mão: arraste a branca" : "";
-            _faixa.gameObject.SetActive(faixaTxt.Length > 0);
-            _txtFaixa.text = faixaTxt;
-
-            bool mira = !_rolando && !_pensandoIA;
-            var mt = _barraForca.material;
-            mt.SetFloat("_Nivel", Mathf.Lerp(mt.GetFloat("_Nivel"), _forca, 1 - Mathf.Exp(-dt * 18)));
-            mt.SetFloat("_Agito", _dedoForca >= 0 ? 1.6f : 0.6f);
-            mt.SetFloat("_Quente", _forca);
-            _barraForca.color = new Color(1, 1, 1, mira ? 1 : .45f);
-            _txtForca.text = _forca > 0.01f ? $"{Mathf.RoundToInt(_forca * 100)}%" : "FORÇA";
-
-            var ra = _ajuste.rectTransform.rect;
-            float util = Mathf.Max(1, ra.height - 40);
-            float desloc = (float)(_angulo * 180 / Math.PI * 9);
-            for (int i = 0; i < _tracos.Length; i++)
-            {
-                float y = -ra.height / 2 + 20 + (((i * 40 + desloc) % util) + util) % util;
-                _tracos[i].rectTransform.anchoredPosition = new Vector2(0, y);
-                float meio = 1 - Mathf.Abs(y) / (ra.height / 2);
-                _tracos[i].color = new Color(Vidro.Ouro200.r, Vidro.Ouro200.g, Vidro.Ouro200.b, .15f + .6f * meio);
-            }
-            _pontoEfeito.rectTransform.anchoredPosition = _efeito / EfeitoMaximo * 40;
-            _pontoEfeitoGrande.rectTransform.anchoredPosition = _efeito / EfeitoMaximo * 170;
-            _encerrar.gameObject.SetActive(_modo.PodeEncerrar && !VezDaIA && !_rolando);
-        }
-
-        const string RegrasBola8 =
-            "<b>Mesa</b>: 15 bolas no triângulo. Lisas 1–7, listradas 9–15 e a 8 preta.\n\n" +
-            "<b>Saída</b>: a branca sai de trás da linha. Vale se uma bola cair ou se 4 bolas tocarem a tabela; senão o adversário escolhe jogar assim ou arrumar e sair. A 8 na saída volta para o ponto.\n\n" +
-            "<b>Grupos</b>: a mesa fica aberta depois da saída. Quem encaçapar primeiro numa tacada válida fica com o grupo daquela bola.\n\n" +
-            "<b>Faltas</b> (branca na mão para o adversário, em qualquer lugar): branca na caçapa, não tocar nenhuma bola, tocar primeiro uma bola que não é do seu grupo (ou a 8 antes da hora), ou nenhuma bola ir à tabela depois do contato sem nada cair.\n\n" +
-            "<b>A 8</b>: só depois de limpar o seu grupo, cantando a caçapa (toque nela). Vence quem encaçapar a 8 assim. Perde quem a encaçapar antes da hora, na caçapa errada ou junto com uma falta.";
-
-        const string RegrasSinuca =
-            "<b>Bolas</b>: vermelha 1 · amarela 2 · verde 3 · marrom 4 · azul 5 · rosa 6 · preta 7. A bola da vez é a de menor valor.\n\n" +
-            "<b>A vez</b>: comece pela da vez (livre) ou por uma colorida com castigo (errar dá 7 ao adversário). Encaçapou a da vez: pode jogar uma colorida livre; acertou: outra com castigo; depois, a da vez. Coloridas voltam à marca.\n\n" +
-            "<b>Faltas</b> (7 pontos): branca na caçapa, tocar primeiro outra bola, encaçapar bola não visada ou duas bolas, errar colorida com castigo. Depois de falta, quem recebe pode jogar ou devolver.\n\n" +
-            "<b>Fim</b>: a preta sai com alguém na frente, ou a diferença não pode mais ser tirada. Empate: partida só com a preta.";
     }
 }

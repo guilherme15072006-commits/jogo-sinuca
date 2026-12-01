@@ -13,7 +13,7 @@ namespace Sinuca.Game
     {
         const int Taxa = 44100;
         AudioClip[] _estalo, _tabela;
-        AudioClip _cacapa, _taco;
+        AudioClip _cacapa, _taco, _tique, _encontrou, _vitoria, _derrota, _trilho;
         AudioSource[] _fontes;
         int _prox;
         int _lidos;
@@ -41,7 +41,22 @@ namespace Sinuca.Game
             for (int k = 0; k < 2; k++) _tabela[k] = Tabela(rng, k);
             _cacapa = Cacapa(rng);
             _taco = Taco(rng);
+            _tique = Criar("tique", 0.05f, t => Seno(1850, t) * Mathf.Exp(-t * 120));
+            _trilho = Criar("trilho", 0.18f, t => (Seno(330, t) * 0.6f + Seno(660, t) * 0.25f) * Mathf.Exp(-t * 28) * (1 - Mathf.Exp(-t * 900)));
+            // dois toques de sino (quinta justa): adversário encontrado
+            _encontrou = Criar("encontrou", 0.9f, t => Sino(784, t) + (t > 0.14f ? Sino(1175, t - 0.14f) : 0));
+            _vitoria = Criar("vitoria", 1.3f, t => Sino(523, t) + (t > .12f ? Sino(659, t - .12f) : 0) + (t > .24f ? Sino(784, t - .24f) : 0) + (t > .36f ? Sino(1047, t - .36f) * 1.2f : 0));
+            _derrota = Criar("derrota", 1.1f, t => Sino(392, t) + (t > .18f ? Sino(311, t - .18f) : 0) + (t > .36f ? Sino(262, t - .36f) : 0));
         }
+
+        static float Sino(float hz, float t) => (Seno(hz, t) + 0.35f * Seno(hz * 2.01f, t) + 0.12f * Seno(hz * 3.02f, t)) * Mathf.Exp(-t * 4.5f) * (1 - Mathf.Exp(-t * 600));
+
+        /// <summary>Relógio da vez nos últimos segundos (mais agudo e alto no fim).</summary>
+        public void Tique(bool urgente) => Tocar(_tique, urgente ? 0.55f : 0.3f, urgente ? 1.25f : 1f);
+        /// <summary>Bola chegando no trilho do placar.</summary>
+        public void Trilho(float tom = 1) => Tocar(_trilho, 0.35f, tom);
+        public void Encontrou() { Tocar(_encontrou, 0.7f, 1); Vibrar(40); }
+        public void Fim(bool venceu) { Tocar(venceu ? _vitoria : _derrota, 0.7f, 1); Vibrar(venceu ? 80 : 30); }
 
         /// <summary>Começa uma tacada nova (os eventos do relatório voltam a zero).</summary>
         public void NovaTacada(float forca)

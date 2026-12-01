@@ -83,6 +83,21 @@ namespace Sinuca.Core
             for (int v = 1; v <= 7; v++) EmJogo.Add(v);
         }
 
+        /// <summary>Cópia independente do estado (para saber o resultado de uma tacada antes de ela rolar na tela).</summary>
+        public Partida Clonar()
+        {
+            var c = new Partida(Mesa, QuemSaiu)
+            {
+                Vez = Vez, Etapa = Etapa, Fase = Fase, BrancaNaMao = BrancaNaMao, Complementar = Complementar,
+                Vencedor = Vencedor, RecusaDisponivel = RecusaDisponivel, EncerramentoDisponivel = EncerramentoDisponivel,
+                TacadaContinua = TacadaContinua, UltimaDecisao = UltimaDecisao,
+            };
+            Array.Copy(Placar, c.Placar, 2);
+            c.EmJogo.Clear();
+            c.EmJogo.UnionWith(EmJogo);
+            return c;
+        }
+
         /// <summary>Bola da vez = a de menor valor em jogo (Art. 1º, 3).</summary>
         public int BolaDaVez => EmJogo.Count > 0 ? EmJogo.Min : -1;
 

@@ -58,6 +58,19 @@ namespace Sinuca.Core
 
         public Partida8(EspecMesa mesa, int quemSai) { Mesa = mesa; Vez = quemSai; QuemSaiu = quemSai; }
 
+        /// <summary>Cópia independente do estado (para saber o resultado de uma tacada antes de ela rolar na tela).</summary>
+        public Partida8 Clonar()
+        {
+            var c = new Partida8(Mesa, QuemSaiu)
+            {
+                Vez = Vez, Saida = Saida, BrancaNaMao = BrancaNaMao, SoAtrasDaCabeceira = SoAtrasDaCabeceira, Fase = Fase,
+                Vencedor = Vencedor, PodeArrumarDeNovo = PodeArrumarDeNovo, UltimaDecisao = UltimaDecisao,
+            };
+            Array.Copy(Grupos, c.Grupos, 2);
+            Array.Copy(EncacapadasPor, c.EncacapadasPor, 2);
+            return c;
+        }
+
         public bool Aberta => Grupos[0] == Grupo.Nenhum;
         public static Grupo GrupoDa(int bola) => bola >= 1 && bola <= 7 ? Grupo.Lisas : bola >= 9 && bola <= 15 ? Grupo.Listradas : Grupo.Nenhum;
         public static bool DoGrupo(int bola, Grupo g) => g != Grupo.Nenhum && GrupoDa(bola) == g;
